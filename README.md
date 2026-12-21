@@ -1,77 +1,111 @@
-# SideEye: a side-scan sonar simulator
+# SideEye: a sonar simulator
 
-SideEye shows how a side-scan sonar picture comes about. Change the sonar, the boat or the
-bottom, and the picture changes with it. It is made for hobbyists who want to understand what
-frequency, pulse length, beam, tilt, speed and ping rate do to a picture.
+SideEye shows how sonar pictures come about. Choose a sonar, choose a place, put things into the
+water, and watch what the instrument makes of it, next to the truth. It is made for hobbyists,
+students and anyone who wants to understand what frequency, beam, pulse and geometry do.
 
 ![SideEye in the browser](docs/sideeye.png)
 
 ## Use it
 
 Download [`sideeye.html`](sideeye.html) and open it with a double click. That is all: one file,
-no installation, no internet connection, any current browser on a computer or phone.
+no installation, no internet connection, any current browser on a computer or phone. The 3D view
+needs WebGL, which browsers have switched on normally; without it everything else still works.
 
 (On GitHub, open the file and use "Download raw file".)
 
-**`sideeye.html` is the current version.** The older Python app `sonar_app.py` and the notebook
-stay in this repository for reference; see [The older Python version](#the-older-python-version).
+### Five sonars
+
+| Type | What its picture shows |
+|---|---|
+| Side-scan | the bottom to both sides as a picture with shadows |
+| Echo sounder | echogram: depth against track, and the raw echo of the current ping |
+| Multibeam | water column of the current ping, and the strip of depths coloured by depth or by error |
+| Forward-looking | range against bearing in a sector ahead of the boat |
+| Swinging beam | one beam swept from side to side: echogram, sweep, and the zig-zag of soundings |
+
+Places: flat, slope, mound, trench, river, river bend, scour hole at a pier, dunes, harbour with
+quay wall, rocks, deep basin. Objects: fish, fish school, sphere, box, pipe, tyre, rope, chain,
+wreck, pier, water plants, patches of other bottom.
 
 ### What you can do
 
 * Start with the examples in the top row. Each comes with a sentence on what to look at.
-* Move any control. A coarse picture follows at once, the full one a moment later.
-* Add spheres, boxes, pipes, tyres, ropes, chains, a wreck and patches of other bottom, and drag
-  them in the view from above.
-* Point at the sonar picture: the same spot is marked in the side view and in the view from above.
-* Drag sideways from an echo to the end of its shadow to measure how high the object stands.
-* Switch between slant range (as recorded) and ground range (water column removed).
-* **Copy link** puts the whole set-up into the address, **Save picture** writes a PNG.
+* Move any control. A coarse picture follows, the full one a moment later. The question marks
+  explain every control: hover, tap, or reach them with the Tab key.
+* The first group holds the six most important settings of the sonar. "More" and "Expert" hold the
+  rest, down to noise terms, bottom models and the rule by which the bottom is found.
+* Drag objects in the view from above or in 3D; turn, lift, resize, duplicate, delete, undo.
+* Point at any of the four views: the same spot is marked in the others, with the reported and the
+  true depth.
+* Press Play, and the boat sails while the picture builds up ping by ping.
+* Side-scan: drag sideways from an echo to the end of its shadow to measure a height.
+* Copy a link or save a small file with the whole scene, save the picture as PNG, export soundings
+  or picture as CSV.
+* Expert shows the sonar equation term by term for the marked spot.
 
-Keyboard: in the view from above, arrow keys move the selected object (with Shift: bigger steps),
-N selects the next one, Delete removes it. In the sonar picture, arrow keys move the marker,
-M starts and ends a shadow measurement, Escape clears it.
+Keys. View from above: arrows move the selected object (Shift: faster), N next, D duplicate, Delete
+removes. 3D: arrows turn, + and - zoom, Shift with arrows moves, 0 resets. Sonar picture: arrows move
+the marker, M measures a shadow, Escape clears. Ctrl+Z and Ctrl+Y undo and redo.
 
 ## The physics
 
-For each ping, a fan of slices across the horizontal beam is followed to the bottom and to every
-object in three dimensions. What arrives at the same moment is added up as energy:
+One calculation serves all five sonars. For each ping the sound is followed to small pieces of the
+bottom and to every object, in three dimensions and with what hides what. Each piece returns energy,
+and everything that arrives at the same moment is added up:
 
-    EL = SL - 2 TL + S + 10 log10(A)          echo of the bottom
-    EL = SL - 2 TL + TS                       echo of an object
-    SNR = EL - (NL + 10 log10(1/tau) - DI)    echo against noise
+    EL = SL + PG - 40 log r - 2 alpha r + BP + S + 10 log A     bottom, piece by piece
+    EL = SL + PG - 40 log r - 2 alpha r + BP + TS               fish
+    SNR = EL - (NL + 10 log B - DI)
 
-| Part | Formula |
-|---|---|
-| Source level SL | 210 dB re 1 uPa at 1 m, on the axis |
-| Transmission loss TL | 20 log10(r) + alpha r, one way |
-| Absorption alpha | Francois and Garrison (1982): boric acid, magnesium sulphate and pure water. Sea water has 35 g/kg salt and pH 8, fresh water none |
-| Speed of sound c | Medwin (1975), from temperature, salinity and depth |
-| Range resolution | c tau / 2, with pulse length tau = cycles / frequency |
-| Area A seen at once | r theta (c tau / 2) r / y, with ground distance y. A longer pulse therefore gives a stronger bottom echo |
-| Beam along the track | sinc^2 of an evenly driven line, used twice (out and back), main lobe only. Half power width 0.64 lambda / L out and back; close to the sonar the strip is about as wide as half the array |
-| Beam in elevation | Gaussian, used twice, with side lobes at -28 dB one way |
-| Bottom strength S | Lambert's law mu cos^2 plus tilted-facet reflection near the vertical |
-| Object strength TS | the same law, summed over the lit surface. A ball of radius a gives R^2 a^2 / 4 from its glint |
-| Noise NL | wind noise at 5 m/s plus thermal noise -15 + 20 log10(f in kHz), plus 10 dB for the receiver |
-| Haze | volume scattering of particles in the water, adjustable |
-| Grain (speckle) | exponential spread of the intensity, as in every coherent sonar, calmer where several cells are averaged |
-| Ghosts | an echo of an older ping appears at r - c / (2 x ping rate) |
-| Height from the shadow | H x (end - top) / end in slant range, on a flat bottom |
+Then come noise, grain and the search for the bottom.
 
-Texture, bumps and ripples belong to the ground, so neighbouring pings see the same bottom.
+| Part | Model | Source |
+|---|---|---|
+| Sonar equation | as above; source level 210 dB re 1 uPa at 1 m unless changed | Urick (1983), *Principles of Underwater Sound* |
+| Absorption | boric acid, magnesium sulphate, pure water; 35 g/kg salt and pH 8, or fresh water | Francois and Garrison (1982) |
+| Speed of sound | from temperature, salinity, depth | Medwin (1975) |
+| Layers | Snell's law; circles in every layer with an even gradient; the instrument assumes straight rays with the speed at its head | textbook, e.g. Urick |
+| Noise | wind noise, thermal noise, receiver noise | Coates (1990); Mellen (1952) |
+| Round beams | (2 J1(x) / x)^2, used out and back, side lobes included; bell curve and ideal cone to choose | Urick |
+| Line beams | (sin x / x)^2, main lobe; multibeam: narrow along the track on the way out, across it on the way back, wider by 1 / cos when steered | Urick |
+| Tone | detail c T / 2, noise bandwidth 1 / T | |
+| Chirp | after a matched filter: detail c / (2 B), gain 10 log(B T), deaf while sending | |
+| Bottom, simple | Lambert's law and tilted facets, one number per bottom | |
+| Bottom, by frequency | small-bump perturbation theory, Kirchhoff part near the vertical, volume scattering; mud and sand | Jackson, Winebrenner and Ishimaru (1986); Mourad and Jackson (1989) |
+| Fish | length to target strength from above and from the side, or from above at 38 kHz | Love (1971), *Fishery Bulletin* 69(4), eqs. 10 and 12; Foote (1987) |
+| Solid objects | the same surface law summed over the lit side; a ball returns R^2 a^2 / 4 from its glint | Kirchhoff limit |
+| Grain | exponential spread, as in every coherent sonar | |
+| Bottom search | first rise, strongest point, centre of the echo, or first echo above a level | common instrument practice |
+
+**A wide beam on a slope** reports the nearest point inside the beam, not the one on its axis:
+
+    r = H cos(s) / cos(n - s)     s: slope, n: s itself, or the beam edge nearest to it
+
+so the depth comes out too shallow. The same happens when a beam leans over a flat bottom. The page
+draws reported against true depth, and the tests check the calculation against this formula.
 
 ### What is simplified
 
-* Sound travels in straight lines; layered water would bend it.
-* No echoes by way of the surface, or between object and bottom. Shadows are a little too clean.
-* The boat runs straight and level: no yaw, roll or heave.
-* Bottom strengths are typical values and do not change with frequency. Real bottoms of the same
-  name differ by 5 dB and more.
+* One way out, one way back: no echoes by way of the surface, no second bottom echo.
+* The boat runs straight and level with the sonar at the surface. No yaw, roll or heave.
+* Bottom strengths are typical values; real bottoms of the same name differ by 5 dB and more. The
+  numbers for mud and sand in the roughness model are rounded typical ones. That model is published
+  for 10 to 100 kHz, is extrapolated above, and is used here without averaging over large slopes.
+  Its Kirchhoff part is tested against the exact integral; the perturbation and volume parts are
+  checked for size and trend only, not against the tables of the original reports. The formulas and
+  sediment numbers were written down without the original report (APL-UW TR 9407) at hand; corrections
+  are welcome.
+  Gravel and rock always use the simple law, which does not change with frequency.
+* Fish are points. Between "from above" and "from the side", and towards head and tail, the page
+  uses its own simple rule. Fish throw no shadow.
 * Objects are simple solids with a slightly rough surface. Large flat steel plates glint more in life.
-* The pulse is a plain tone, not a sweep (chirp).
-* Along-track side lobes, fish, bubbles and other sonars are missing.
-* The gain curve is an ideal one, and the sonar sits at the water surface.
-* With more than 640 pings in the picture, neighbouring pings are drawn as one averaged line.
+* Water layers do not change from place to place. Rays that turn back up are not followed.
+* The multibeam finds the bottom by echo strength only, without the phase method real ones add for
+  the outer beams.
+* Side lobes are left out for line beams and for the chirp in range.
+* Ghosts of older pings appear for side-scan, echo sounder and swinging beam only.
+* Many pings are drawn as averaged or thinned lines (more than 640 per picture).
 
 It is meant for learning, not for planning a survey.
 
@@ -79,33 +113,39 @@ It is meant for learning, not for planning a survey.
 
     node --test
 
-Needs Node (tried with version 22), no packages. The tests take the physics out of the `<script id="engine">` block of
-`sideeye.html`, so they check exactly what the page runs; there is no build step. They cover
-absorption against published values, travel time, shadow geometry, beam width, centring along the
-track, energy on different grids, pulse length, grain, ghosts, damaged links, and the geometry of the
-Python version. `python tests/compare_with_python.py` (needs numpy) renews the reference values.
+Needs Node (tried with version 22), no packages, no build step: the tests take the physics out of the
+`<script id="engine">` block of `sideeye.html`, so they check exactly what the page runs. Among others:
 
-Sources of the published values: ICES Cooperative Research Report 326 (2015), table 3.6, for sea
-water; Pinkerton (1947) for pure water.
+* absorption against published tables (ICES Cooperative Research Report 326, table 3.6; Pinkerton 1947)
+* range, half power beam width, first zero and side lobe of the disc, chirp width against a numerical
+  matched filter
+* bottom echo against the integral of the sonar equation, sphere strength in every sonar type, fish by
+  length, arch of a passing fish
+* slope and lean errors against the formula above, multibeam depths on planes
+* bent rays against circles, and the curl they give a flat bottom
+* the Kirchhoff part of the bottom model against its integral
+* side-scan: shadows, centring, ghosts, texture, and the geometry of the older Python version
+
+`python tests/compare_with_python.py` (needs numpy) renews the reference values of the last point.
 
 ## The older Python version
 
     pip install -r requirements.txt
     streamlit run sonar_app.py
 
-Its geometry is right: echoes and shadows of a sphere and a box agree with the HTML version to three
-range cells (15 cm) or better. These points are wrong there and corrected in `sideeye.html`:
+`sonar_app.py` and the notebook are the first version, side-scan to starboard only, kept for reference.
+Its geometry agrees with the page to three range cells (15 cm) or better. These points are wrong there:
 
 | In `sonar_app.py` | Effect |
 |---|---|
-| Magnesium term of the absorption about 3000 times too small, boric term zero | At 100 kHz in sea water 2.6 instead of 37 dB/km, at 600 kHz 93 instead of 161. The result is right only for fresh water |
+| Magnesium term of the absorption about 3000 times too small, boric term zero | At 100 kHz in sea water 2.6 instead of 37 dB/km, at 600 kHz 93 instead of 161. Right only for fresh water |
 | Rays carry no footprint area | The bottom loses an extra 9 dB each time the range doubles |
 | Vertical beam applied one way only | 3 dB instead of 6 dB down at the edge of the beam |
 | Along-track smearing not centred, and a box instead of a beam | Everything moves along the track by half the beam: 0.4 m at 66 m with the default settings |
 | Noise fixed at 50 dB | Does not depend on frequency, pulse length or beam |
 | Ghost echoes only as a text | The picture stays clean however fast the pings follow |
 | Texture drawn anew for each ping and range cell | The bottom looks like noise instead of ground |
-| Objects have no heading, boxes no sides along the track, spheres ignore the along-track part of their surface | The view angle along the track has no effect on the echo |
+| Objects have no heading, boxes no sides along the track | The view angle along the track has no effect on the echo |
 | Gap warning compares with the beam at the far edge | Gaps near the track, where the beam is narrowest, go unnoticed |
 
 ## License
