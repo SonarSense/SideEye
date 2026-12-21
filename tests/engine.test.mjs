@@ -147,7 +147,7 @@ test('a sphere returns the energy of a rigid ball, whatever the grid', () => {
     const p = setup({f: 100, ap: 0.1, water: 'fresh', range: 60, depth: 30, prf: 5, tilt: 40, vb: 60, len: 40, cyc: 10, objs: [obj('sphere', 20, 18, {size: 2 * a, lift: 15})]});
     const l = line(p, 20.05, q), r = Math.hypot(18, 14.5);
     const e = total(l, r - 1.2, r + 1.5) / l.d.delta;
-    const full = S.undb(S.SOURCE_LEVEL - 2 * l.d.alpha * r) / r ** 4 * l.d.beam2(Math.asin(14.5 / r)) * want;
+    const full = S.undb(l.d.sl - 2 * l.d.alpha * r) / r ** 4 * l.d.beam2(Math.asin(14.5 / r)) * want;
     near(S.db(e / full), 0, 0.3, JSON.stringify(q));
   }
 });
@@ -213,26 +213,27 @@ test('port and starboard mirror each other', () => {
 });
 
 test('the bottom shapes keep their place when the range changes', () => {
-  for (const shape of ['mound', 'trench', 'slope']) for (const y of [-20, 5, 15, 40])
-    assert.equal(S.depthAt(setup({shape, range: 20}), 30, y), S.depthAt(setup({shape, range: 150}), 30, y));
+  for (const shape of S.ENUM.shape) for (const y of [-20, 5, 15, 40])
+    assert.equal(S.depthAt(setup({shape, range: 20}), 31, y), S.depthAt(setup({shape, range: 150}), 31, y), shape);
 });
 
 test('damaged links give a valid set-up', () => {
   const p = S.sanitize({f: 'x', depth: 1e9, range: -5, bed: '<b>', prf: NaN, objs: [{type: 'whale'}, {type: 'box', x: 'a', y: null, size: 99}, null, ...Array(40).fill({type: 'sphere'})]});
-  assert.equal(p.f, 450); assert.equal(p.depth, 100); assert.equal(p.range, 10); assert.equal(p.bed, 'sand');
+  assert.equal(p.f, 450); assert.equal(p.depth, S.NUM.depth[2]); assert.equal(p.range, S.NUM.range[1]); assert.equal(p.bed, 'sand');
   assert.equal(p.objs.length, S.MAX_OBJ); assert.equal(p.objs[0].size, 5);
   S.makeEngine(p, {maxRows: 20, maxBins: 100}).rows(0, 2).forEach(v => assert.ok(Number.isFinite(v)));
 });
 
 test('extreme settings stay finite', () => {
   const lims = Object.keys(S.NUM);
-  for (let k = 0; k < 60; k++) {
+  for (let k = 0; k < 100; k++) {
     const p = {objs: S.OBJ_TYPES.map((t, i) => obj(t, 5 * i, (i % 2 ? -4 : 4) * i, {lift: k % 4}))};
     lims.forEach((n, i) => { p[n] = S.NUM[n][1 + ((k * 7919 + i * 104729) >> 3) % 2]; });
-    p.shape = S.ENUM.shape[k % 4]; p.bed = S.BED_KEYS[(k >> 2) % 4]; p.water = S.ENUM.water[k % 2];
-    const e = S.makeEngine(S.sanitize(p), {maxRows: 20, maxBins: 120});
-    const v = e.rows(0, Math.min(2, e.d.nRows));
-    assert.ok(v.every(Number.isFinite), JSON.stringify(p));
+    p.shape = S.ENUM.shape[k % 11]; p.kind = S.ENUM.kind[k % 5]; p.pulse = S.ENUM.pulse[(k >> 1) % 2]; p.layers = S.ENUM.layers[k % 3]; p.rule = S.ENUM.rule[k % 4]; p.bmodel = S.ENUM.bmodel[(k >> 3) % 2]; p.bed = S.BED_KEYS[(k >> 2) % 4]; p.water = S.ENUM.water[k % 2];
+    const e = S.makeEngine(S.sanitize(p), {maxRows: 20, maxBins: 120, rough: 0.4});
+    const v = e.block(0, Math.min(2, e.d.nRows)), w = e.now(0);
+    assert.ok(!v.img || v.img.every(Number.isFinite), JSON.stringify(p));
+    assert.ok(w.img.every(Number.isFinite), JSON.stringify(p));
   }
 });
 
