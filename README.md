@@ -93,7 +93,9 @@ draws reported against true depth, and the tests check the calculation against t
   numbers for mud and sand in the roughness model are rounded typical ones. That model is published
   for 10 to 100 kHz, is extrapolated above, and is used here without averaging over large slopes.
   Its Kirchhoff part is tested against the exact integral; the perturbation and volume parts are
-  checked for size and trend only, not against the tables of the original reports.
+  checked for size and trend only, not against the tables of the original reports. The formulas and
+  sediment numbers were written down without the original report (APL-UW TR 9407) at hand; corrections
+  are welcome.
   Gravel and rock always use the simple law, which does not change with frequency.
 * Fish are points. Between "from above" and "from the side", and towards head and tail, the page
   uses its own simple rule. Fish throw no shadow.
