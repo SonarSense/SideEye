@@ -1,0 +1,1819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SideEye: side-scan sonar simulator</title>
+<meta name="description" content="A side-scan sonar simulator that runs in the browser, offline, from one file.">
+<style>
+:root {
+  color-scheme: light;
+  --page: #eceff0; --panel: #fafbfb; --ink: #17232a; --muted: #56666f; --line: #d2dadd; --soft: #e4eaec;
+  --accent: #0c6478; --on-accent: #ffffff; --port: #b13e36; --stbd: #22744a; --warn: #8a5600; --bad: #a92f2a; --ok: #22744a;
+  --water: #d9e9ef; --bed: #c9b58f; --bed-ink: #7b6540; --obj: #1d2b33;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) {
+  color-scheme: dark;
+  --page: #0d1418; --panel: #141d22; --ink: #dfe8eb; --muted: #93a4ac; --line: #27343b; --soft: #1c282e;
+  --accent: #6cc0d2; --on-accent: #08202a; --port: #ec8a80; --stbd: #6fc695; --warn: #e6b45c; --bad: #f08c84; --ok: #6fc695;
+  --water: #15303b; --bed: #5d5034; --bed-ink: #b69f70; --obj: #eef4f6;
+} }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --page: #0d1418; --panel: #141d22; --ink: #dfe8eb; --muted: #93a4ac; --line: #27343b; --soft: #1c282e;
+  --accent: #6cc0d2; --on-accent: #08202a; --port: #ec8a80; --stbd: #6fc695; --warn: #e6b45c; --bad: #f08c84; --ok: #6fc695;
+  --water: #15303b; --bed: #5d5034; --bed-ink: #b69f70; --obj: #eef4f6;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; min-height: 36px; }
+button:hover { border-color: var(--accent); }
+button[aria-pressed=true], button[aria-checked=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+canvas { display: block; width: 100%; border-radius: 4px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 20px 10px; }
+header h1 { font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+header p { color: var(--muted); flex: 1 1 260px; }
+header .tools { display: flex; gap: 8px; }
+
+.presets { padding: 0 20px 14px; }
+.presets .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.presets .look { margin-top: 9px; max-width: 125ch; min-height: 1.45em; }
+
+.shell { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; padding: 0 20px 20px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+
+.controls { overflow: auto; position: sticky; top: 12px; max-height: calc(100vh - 24px); scrollbar-width: thin; }
+.controls .bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.controls .bar label { display: flex; gap: 7px; align-items: center; min-height: 32px; }
+.controls .bar button { padding: 3px 10px; min-height: 32px; }
+details.group { border-bottom: 1px solid var(--line); }
+details.group:last-child { border-bottom: 0; }
+details.group > summary { cursor: pointer; padding: 11px 14px; font-weight: 620; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary::after { content: "+"; color: var(--muted); font-weight: 400; }
+details.group[open] > summary::after { content: "\2212"; }
+details.group > div { padding: 0 14px 14px; }
+.ctl { padding: 7px 0; }
+.ctl .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ctl .val { display: flex; align-items: baseline; gap: 4px; color: var(--muted); white-space: nowrap; }
+.ctl input[type=text] { width: 72px; text-align: right; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ctl input[type=text]:hover, .ctl input[type=text]:focus { border-color: var(--line); background: var(--page); }
+.ctl .val i { font-style: normal; min-width: 2.3em; }
+.ctl input[type=range] { width: 100%; margin: 3px 0 0; height: 24px; accent-color: var(--accent); }
+.ctl select { width: 100%; margin-top: 4px; padding: 7px 8px; min-height: 36px; background: var(--page); border: 1px solid var(--line); border-radius: 6px; }
+.ctl .help, .note { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.nohelp .ctl .help { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.chips button { padding: 4px 10px; min-height: 34px; }
+.sub { margin-top: 10px; font-weight: 600; font-size: 14px; }
+#objedit { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+#objedit .chips { margin-bottom: 0; }
+
+.view { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr); gap: 16px; }
+.view h2 { font-size: 15px; font-weight: 620; }
+.fig { padding: 10px 12px 12px; min-width: 0; }
+.fig .cap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-bottom: 8px; min-height: 34px; }
+.fig .cap .seg { display: flex; }
+.seg button { border-radius: 0; margin-left: -1px; padding: 3px 11px; min-height: 32px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.fig .note { margin-top: 8px; }
+.leftcol { display: grid; gap: 16px; align-content: start; min-width: 0; }
+#sonar { touch-action: pan-y; cursor: crosshair; }
+#readout { min-height: 2.8em; margin-top: 8px; font-variant-numeric: tabular-nums; }
+#tabs { display: none; }
+
+.facts { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.facts > div { padding: 14px 16px; min-width: 0; }
+.facts h2 { font-size: 15px; font-weight: 620; margin-bottom: 8px; }
+.facts > div + div { border-left: 1px solid var(--line); }
+#warnings { display: grid; gap: 10px; }
+.msg b { display: block; }
+.msg.ok b { color: var(--ok); } .msg.warn b { color: var(--warn); } .msg.bad b { color: var(--bad); }
+.msg button { margin-top: 6px; }
+#facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 2px 22px; margin: 0; }
+#facts div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--soft); padding: 4px 0; }
+#facts dt { color: var(--muted); } #facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.about { margin: 0 20px 28px; padding: 4px 16px; }
+.about summary { cursor: pointer; padding: 10px 0; font-weight: 620; }
+.about .text { max-width: 78ch; padding-bottom: 14px; }
+.about ul { padding-left: 1.2em; margin: 8px 0; } .about li { margin: 5px 0; }
+
+@media (max-width: 1080px) { .view { grid-template-columns: minmax(0, 1fr); } .view .right { order: -1; } }
+@media (max-width: 820px) {
+  header { padding: 12px 14px 8px; } header p { flex-basis: 100%; order: 3; } header .tools { margin-left: auto; }
+  header .tools button { padding: 5px 9px; }
+  .presets { padding: 0 0 10px; }
+  .presets .row { flex-wrap: nowrap; overflow-x: auto; padding: 3px 14px; scrollbar-width: none; }
+  .presets .row button { white-space: nowrap; flex: none; }
+  .presets .look { padding: 0 14px; }
+  .shell { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 0 0 14px; }
+  .main { display: contents; }
+  .view { order: 1; display: block; background: var(--panel); border-block: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .controls { order: 2; margin: 0 10px; position: static; max-height: none; overflow: hidden; } .facts { order: 3; margin: 0 10px; grid-template-columns: minmax(0, 1fr); }
+  .facts > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  #tabs { display: flex; padding: 8px 10px 0; } #tabs button { flex: 1; }
+  .view .panel { border: 0; border-radius: 0; background: none; } .fig { padding: 6px 10px 8px; }
+  .fig .cap h2 { display: none; } .fig .cap { margin-bottom: 6px; }
+  .fig > .note { display: none; }
+  .view .leftcol { display: block; }
+  .view[data-tab=sonar] .leftcol, .view[data-tab=map] .right, .view[data-tab=map] .crossfig, .view[data-tab=cross] .right, .view[data-tab=cross] .mapfig { display: none; }
+  #readout { font-size: 13px; min-height: 2.6em; margin-top: 5px; }
+  .about { margin: 0 10px 20px; }
+  .ctl input[type=range] { height: 32px; } .ctl input[type=text] { font-size: 16px; }
+}
+@media (max-width: 820px) and (max-height: 620px) { .view { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SideEye</h1>
+  <p>A side-scan sonar on your screen: change the sonar, the boat or the bottom and watch the picture change.</p>
+  <div class="tools">
+    <button id="btnLink" title="Copies a link that contains the whole set-up">Copy link</button>
+    <button id="btnPng" title="Saves the sonar picture with its settings">Save picture</button>
+    <button id="btnTheme" title="Switch between light and dark">Dark</button>
+  </div>
+</header>
+
+<section class="presets" aria-label="Examples">
+  <div class="row" id="presets"></div>
+  <p class="look" id="look" aria-live="polite"></p>
+</section>
+
+<div class="shell">
+  <section class="controls panel" id="controls" aria-label="Settings">
+    <div class="bar"><label><input type="checkbox" id="showHelp" checked> Explanations</label><button id="btnReset">Reset</button></div>
+  </section>
+
+  <div class="main">
+    <div class="view" id="view" data-tab="sonar">
+      <div class="seg" id="tabs" role="group" aria-label="View">
+        <button data-tab="sonar" aria-pressed="true">Sonar picture</button><button data-tab="map" aria-pressed="false">From above</button><button data-tab="cross" aria-pressed="false">Side view</button>
+      </div>
+      <div class="leftcol">
+        <figure class="fig panel crossfig" style="margin:0">
+          <div class="cap"><h2>Side view, square to the track</h2><span class="note" id="crossNote"></span></div>
+          <canvas id="cross" role="img" aria-label="Section through water and bottom with the two sound beams"></canvas>
+        </figure>
+        <figure class="fig panel mapfig" style="margin:0">
+          <div class="cap"><h2>From above: what is really there</h2><span class="note">Drag the objects</span></div>
+          <canvas id="map" tabindex="0" role="application" aria-label="Map of the bottom. Arrow keys move the selected object, N selects the next one, Delete removes it."></canvas>
+        </figure>
+      </div>
+      <figure class="fig panel right" style="margin:0">
+        <div class="cap"><h2>Sonar picture</h2>
+          <div class="seg" role="group" aria-label="Horizontal scale">
+            <button id="gSlant" aria-pressed="true" title="As recorded: distance along the sound path, water column included">Slant range</button><button id="gGround" aria-pressed="false" title="Water column removed, distance along a flat bottom">Ground range</button>
+          </div>
+        </div>
+        <canvas id="sonar" tabindex="0" role="application" aria-label="Sonar picture. Arrow keys move the marker, M starts and ends a shadow measurement."></canvas>
+        <p id="readout" class="note" aria-live="off"></p>
+      </figure>
+    </div>
+
+    <section class="facts panel" aria-label="Summary">
+      <div><h2>Does this set-up work?</h2><div id="warnings" aria-live="polite"></div></div>
+      <div><h2>In numbers</h2><dl id="facts"></dl></div>
+    </section>
+  </div>
+</div>
+
+<details class="about panel">
+  <summary>What is calculated, and what is simplified</summary>
+  <div class="text">
+    <p>For every ping the page follows the sound to the bottom and to each object in three dimensions, applies the sonar equation, adds up what returns at the same moment, and adds noise and grain. Absorption follows Francois and Garrison (1982), sound speed Medwin (1975). The source level is fixed at 210 dB re 1 &micro;Pa at 1 m.</p>
+    <ul>
+      <li>Sound travels in straight lines. In layered water it bends, most of all at long range.</li>
+      <li>Each echo makes one trip out and one back. Echoes by way of the water surface or between object and bottom are left out, so shadows are a little too clean.</li>
+      <li>The boat runs dead straight and level. Real pictures wobble with yaw, roll and heave.</li>
+      <li>Bottom strengths are typical textbook values. Real bottoms of the same name differ by 5 dB and more, and also with frequency, which is ignored here.</li>
+      <li>Objects are built from simple solids with a slightly rough surface. The bright glints of large flat steel plates are weaker here than in life.</li>
+      <li>The pulse is a plain tone. Many modern sonars send a sweep (chirp), which gives fine detail and long range at the same time.</li>
+      <li>Side lobes of the beam along the track, fish, bubbles and other sonars are not included.</li>
+    </ul>
+    <p>It is meant for learning, not for planning a survey.</p>
+  </div>
+</details>
+
+<script id="engine">
+/* ==========================================================================
+   ENGINE: pure physics, no page access. The same text runs in the page, in the
+   background workers and in the tests (tests/engine.test.mjs).
+
+   Axes:  x along the track, y across it (+ is starboard), z down from the sonar.
+   A direction is (sin psi, cos psi * sin th, cos psi * cos th): psi is the angle
+   out of the plane square to the track, th is counted from straight down.
+   ========================================================================== */
+const SideEye = (() => {
+'use strict';
+
+const SOURCE_LEVEL = 210;      // dB re 1 uPa at 1 m, on the beam axis
+const RECEIVER_LOSS = 10;      // dB the electronics are worse than the thermal limit
+const WIND = 5;                // m/s, for the sea noise
+const PH = 8;
+
+/* mu: Lambert coefficient. r2, s: power reflection and roughness (rad) of the
+   mirror-like part. a1, a2: fine and coarse bumps in m at texture 2 dB. */
+const BEDS = {
+  mud:    {name: 'Mud',    mu: 10 ** -3.4, r2: 0.01, s: 0.08, a1: 0.003, a2: 0.04},
+  sand:   {name: 'Sand',   mu: 10 ** -2.6, r2: 0.10, s: 0.13, a1: 0.010, a2: 0.08},
+  gravel: {name: 'Gravel', mu: 10 ** -1.9, r2: 0.12, s: 0.25, a1: 0.035, a2: 0.10},
+  rock:   {name: 'Rock',   mu: 10 ** -1.5, r2: 0.15, s: 0.35, a1: 0.120, a2: 0.60},
+};
+const BED_KEYS = Object.keys(BEDS);
+
+/* Object surfaces, same meaning. */
+const HARD = {mu: 10 ** -1.3, r2: 0.50, s: 0.20};
+const WOOD = {mu: 10 ** -1.4, r2: 0.15, s: 0.30};
+const SOFT = {mu: 10 ** -1.7, r2: 0.06, s: 0.35};
+
+/* [default, min, max] */
+const NUM = {
+  f: [450, 50, 1200], ap: [0.3, 0.05, 1], cyc: [40, 2, 100], tilt: [35, 0, 80], vb: [50, 10, 90],
+  v: [1.5, 0.5, 5], prf: [15, 1, 40], range: [30, 10, 500], len: [60, 20, 400],
+  temp: [12, 0, 30], sv: [-65, -90, -50], depth: [10, 3, 100], tex: [2, 0, 5],
+  shapeH: [2.5, 0.5, 10], shapeY: [15, -100, 100],
+  ripH: [0, 0, 0.5], ripL: [1.5, 0.3, 10], ripA: [20, 0, 180],
+  con: [1, 0.5, 3], bri: [0, -30, 30], lo: [-28, -60, 0], hi: [16, -10, 40],
+};
+const ENUM = {
+  water: ['sea', 'fresh'], bed: BED_KEYS, shape: ['flat', 'slope', 'mound', 'trench'],
+  geom: ['slant', 'ground'], gain: ['tvg', 'even', 'raw'], pal: ['copper', 'grey', 'inverse'],
+};
+const OBJ_TYPES = ['sphere', 'box', 'pipe', 'tyre', 'rope', 'chain', 'wreck', 'patch'];
+/* per object type: default size, thickness, and limits [min, max] of the size */
+const OBJ_DEF = {
+  sphere: [1, 0, 0.1, 5], box: [1, 0, 0.1, 5], pipe: [8, 0.5, 0.5, 40], tyre: [1, 0, 0.4, 3],
+  rope: [12, 0.05, 1, 60], chain: [12, 0.12, 1, 60], wreck: [14, 0, 4, 40], patch: [14, 0, 2, 80],
+};
+const MAX_OBJ = 12;
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const RAD = Math.PI / 180;
+const db = v => 10 * Math.log10(v);
+const undb = v => 10 ** (v / 10);
+
+function newObject(type, x, y, extra) {
+  const d = OBJ_DEF[type];
+  return Object.assign({type, x, y, size: d[0], thick: d[1], lift: 0, yaw: 0, mat: 'gravel'}, extra);
+}
+
+/* Accepts anything (for example an edited link) and returns a valid set-up. */
+function sanitize(p) {
+  const o = {};
+  for (const k in NUM) {
+    const n = Number(p && p[k]);
+    o[k] = p && p[k] !== undefined && p[k] !== '' && Number.isFinite(n) ? clamp(n, NUM[k][1], NUM[k][2]) : NUM[k][0];
+  }
+  for (const k in ENUM) o[k] = p && ENUM[k].includes(p[k]) ? p[k] : ENUM[k][0];
+  if (!(p && ENUM.bed.includes(p.bed))) o.bed = 'sand';
+  if (o.hi < o.lo + 3) o.hi = o.lo + 3;
+  o.objs = [];
+  for (const q of (p && Array.isArray(p.objs) ? p.objs : [])) {
+    if (!q || !OBJ_TYPES.includes(q.type) || o.objs.length >= MAX_OBJ) continue;
+    const d = OBJ_DEF[q.type], num = (v, a, b, def) => Number.isFinite(+v) && v !== '' && v !== null ? clamp(+v, a, b) : def;
+    o.objs.push({
+      type: q.type, x: num(q.x, 0, 400, 30), y: num(q.y, -500, 500, 10),
+      size: num(q.size, d[2], d[3], d[0]), thick: d[1] ? num(q.thick, 0.02, 3, d[1]) : 0,
+      lift: q.type === 'patch' ? 0 : num(q.lift, 0, 20, 0), yaw: num(q.yaw, 0, 180, 0),
+      mat: BED_KEYS.includes(q.mat) ? q.mat : 'gravel',
+    });
+  }
+  return o;
+}
+
+/* ---- sea water ---------------------------------------------------------- */
+
+/* Medwin (1975), m/s. T in deg C, S in g/kg, z in m. */
+function soundSpeed(T, S, z) {
+  return 1449.2 + 4.6 * T - 0.055 * T * T + 0.00029 * T ** 3 + (1.34 - 0.01 * T) * (S - 35) + 0.016 * z;
+}
+
+/* Francois and Garrison (1982), dB/km. f in kHz. The three parts are boric acid,
+   magnesium sulphate and pure water; at S = 0 only the last one is left. */
+function absorption(f, T, S, pH, z) {
+  const c = 1412 + 3.21 * T + 1.19 * S + 0.0167 * z, K = 273 + T, f2 = f * f;
+  const fb = 2.8 * Math.sqrt(S / 35) * 10 ** (4 - 1245 / K);
+  const fm = 8.17 * 10 ** (8 - 1990 / K) / (1 + 0.0018 * (S - 35));
+  const boric = S > 0 ? 8.86 / c * 10 ** (0.78 * pH - 5) * fb * f2 / (fb * fb + f2) : 0;
+  const magnesium = 21.44 * S / c * (1 + 0.025 * T) * (1 - 1.37e-4 * z + 6.2e-9 * z * z) * fm * f2 / (fm * fm + f2);
+  const a3 = T <= 20 ? 4.937e-4 - 2.59e-5 * T + 9.11e-7 * T * T - 1.5e-8 * T ** 3
+                     : 3.964e-4 - 1.146e-5 * T + 1.45e-7 * T * T - 6.5e-10 * T ** 3;
+  return boric + magnesium + a3 * (1 - 3.83e-5 * z + 4.9e-10 * z * z) * f2;
+}
+
+/* Noise density in dB re 1 uPa^2/Hz: wind-driven sea noise plus the thermal
+   noise of the water itself (Mellen), which rules above about 100 kHz. */
+function noiseDensity(f) {
+  const wind = 50 + 7.5 * Math.sqrt(WIND) + 20 * Math.log10(f) - 40 * Math.log10(f + 0.4);
+  const thermal = -15 + 20 * Math.log10(f);
+  return db(undb(wind) + undb(thermal));
+}
+
+/* ---- beam and scattering ------------------------------------------------ */
+
+/* One way power pattern along the track of an evenly driven line of length ap. */
+function beamAlong(psi, lambda, ap) {
+  const u = Math.PI * ap * Math.sin(psi) / lambda;
+  if (Math.abs(u) < 1e-6) return 1;
+  const s = Math.sin(u) / u;
+  return s * s;
+}
+
+/* One way power pattern in elevation: Gaussian with its -3 dB points vb apart,
+   on top of side lobes at -28 dB. dep is the angle below the horizontal, rad. */
+function beamElevation(dep, tiltDeg, vbDeg) {
+  const q = (dep / RAD - tiltDeg) / vbDeg;
+  return Math.max(Math.exp(-4 * Math.LN2 * q * q), 10 ** -2.8);
+}
+
+/* Backscatter per square metre of surface. cg = cosine of the angle between the
+   sound and the surface normal. Lambert's law plus tilted-facet reflection; the
+   facet part gives a sphere of radius a the textbook strength r2 * a^2 / 4. */
+function scatter(m, cg) {
+  if (cg <= 0) return 0;
+  const c2 = cg * cg;
+  let v = m.mu * c2;
+  if (c2 > 0.2) v += m.r2 / (8 * Math.PI * m.s * m.s * c2 * c2) * Math.exp(-(1 - c2) / (c2 * 2 * m.s * m.s));
+  return v;
+}
+
+/* ---- everything that follows from the settings --------------------------- */
+
+function derive(p, q) {
+  q = Object.assign({maxRows: 640, maxBins: 900, minK: 5, maxK: 11}, q);
+  const S = p.water === 'sea' ? 35 : 0;
+  const c = soundSpeed(p.temp, S, p.depth);
+  const alpha = absorption(p.f, p.temp, S, PH, p.depth) / 1000;       // dB/m
+  const lambda = c / (p.f * 1000);
+  const tau = p.cyc / (p.f * 1000);
+  const delta = c * tau / 2;                                          // range resolution
+  const step = p.v / p.prf;
+  const ru = c / (2 * p.prf);                                         // farthest echo before the next ping
+  const theta2 = 2 / 3 * lambda / p.ap;                               // two way beam, equivalent width (rad)
+  const theta3 = 0.638 * lambda / p.ap;                               // two way beam, half power width (rad)
+  const omega = lambda / p.ap * p.vb * RAD * 1.064;                   // one way solid angle
+  const di = db(4 * Math.PI / omega);
+  const noise = noiseDensity(p.f) + RECEIVER_LOSS + db(1 / tau) - di; // dB, at the output of the array
+  const d = {c, S, alpha, lambda, tau, delta, step, ru, theta2, theta3, di, noise, noiseLin: undb(noise)};
+  d.footprint = r => 0.5 * p.ap + r * theta3;                         // strip seen by one ping
+  d.beam2 = dep => beamElevation(dep, p.tilt, p.vb) ** 2;               // two way, dep below the horizontal
+  d.nPings = Math.max(1, Math.round(p.len / step));
+  d.stride = Math.max(1, Math.ceil(d.nPings / q.maxRows));
+  d.nRows = Math.ceil(d.nPings / d.stride);
+  d.bin = clamp(delta / 3, p.range / q.maxBins, p.range / Math.min(240, q.maxBins));
+  d.nb = Math.round(p.range / d.bin);
+  d.bin = p.range / d.nb;
+
+  /* Mean echo of a smooth flat bottom at slant range r, closed form. */
+  d.flat = (r, bed) => {
+    if (r <= p.depth) return 0;
+    const cg = p.depth / r, y = Math.sqrt(r * r - p.depth * p.depth);
+    const area = r * theta2 * delta * r / y;
+    return undb(SOURCE_LEVEL - 2 * alpha * r) / r ** 4 * area * scatter(BEDS[bed], cg) * d.beam2(Math.asin(cg));
+  };
+  /* Range at which the bottom echo sinks to `margin` dB above the noise. */
+  d.reach = (bed, margin, rMax) => {
+    let best = 0;
+    for (let r = p.depth * 1.02; r < rMax; r *= 1.02) if (db(d.flat(r, bed) / d.noiseLin) > margin) best = r;
+    return best;
+  };
+  /* Echoes that arrive after the next ping: how far out do they still matter? */
+  const loud = p.objs.some(o => o.type !== 'patch') ? -14 : -8;
+  const far = Math.max(...[p.bed, ...p.objs.filter(o => o.type === 'patch').map(o => o.mat)]
+    .map(b => d.reach(b, loud, p.range + 4 * ru)));
+  d.rCalc = far > ru ? Math.max(p.range, Math.min(far, p.range + 3 * ru)) : p.range;
+  /* Do they show? Compare them, after the usual gain, with ordinary sand. */
+  d.ghosts = false;
+  const sandLevel = undb(SOURCE_LEVEL) * theta2 * delta * BEDS.sand.mu * 0.25;
+  for (let r = 0.3 * p.depth; r < Math.min(p.range, ru); r *= 1.05) {
+    const e = d.flat(r + ru, p.bed);
+    if (e > d.noiseLin && db(e * r ** 3 * undb(2 * alpha * r) / sandLevel) > -26) d.ghosts = true;
+  }
+  const psiMax = Math.min(lambda / p.ap, 1);
+  const spacing = Math.max(d.stride * step, 0.1) * 1.5;
+  d.K = clamp(Math.ceil(2 * psiMax * p.range / spacing), q.minK, q.maxK) | 1;
+  return d;
+}
+
+/* ---- the seabed ----------------------------------------------------------- */
+
+/* Repeating noise tile with four channels: height, its two slopes, brightness. */
+const TILE = 512, MASK = TILE - 1;
+let tileCache = null;
+function noiseTile() {
+  if (tileCache) return tileCache;
+  const rnd = mulberry(20240);
+  const field = (first, persist) => {
+    const out = new Float32Array(TILE * TILE);
+    let amp = 1;
+    for (let n = first; n <= TILE / 2; n *= 2, amp *= persist) {
+      const g = new Float32Array(n * n), cell = TILE / n;
+      for (let i = 0; i < g.length; i++) g[i] = rnd() * 2 - 1;
+      for (let j = 0; j < TILE; j++) {
+        const v = j / cell, j0 = v | 0, j1 = (j0 + 1) % n, fy = v - j0, wy = fy * fy * (3 - 2 * fy);
+        for (let i = 0; i < TILE; i++) {
+          const u = i / cell, i0 = u | 0, i1 = (i0 + 1) % n, fx = u - i0, wx = fx * fx * (3 - 2 * fx);
+          const a = g[j0 * n + i0], b = g[j0 * n + i1], c = g[j1 * n + i0], d = g[j1 * n + i1];
+          out[j * TILE + i] += amp * (a + (b - a) * wx + (c - a) * wy + (a - b - c + d) * wx * wy);
+        }
+      }
+    }
+    let m = 0, s = 0;
+    for (const v of out) m += v;
+    m /= out.length;
+    for (const v of out) s += (v - m) ** 2;
+    s = Math.sqrt(s / out.length);
+    return out.map(v => (v - m) / s);
+  };
+  const h = field(16, 0.6), b = field(4, 0.7), t = new Float32Array(TILE * TILE * 4);
+  for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
+    const k = j * TILE + i;
+    t[4 * k] = h[k];
+    t[4 * k + 1] = (h[j * TILE + (i + 1 & MASK)] - h[j * TILE + (i - 1 & MASK)]) / 2;
+    t[4 * k + 2] = (h[(j + 1 & MASK) * TILE + i] - h[(j - 1 & MASK) * TILE + i]) / 2;
+    t[4 * k + 3] = b[k];
+  }
+  return tileCache = t;
+}
+
+function mulberry(a) {
+  return () => {
+    a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* The large shape of the bottom, without texture and ripples. Writes depth and
+   slopes into o. The shapes are fixed in metres, whatever range is displayed. */
+function shapeAt(p, x, y, o) {
+  const H = p.depth;
+  o.d = H; o.gx = 0; o.gy = 0;
+  if (p.shape === 'slope') {
+    const g = p.shapeH / 25, z = H + g * y;
+    if (z > 0.2 * H) { o.d = z; o.gy = g; } else o.d = 0.2 * H;
+  } else if (p.shape === 'mound') {
+    const h = Math.min(p.shapeH, 0.8 * H), w = 2.4 * h, X = x - p.len / 2, Y = y - p.shapeY, q = (X * X + Y * Y) / (w * w);
+    if (q < 9) { const e = h * Math.exp(-q); o.d = H - e; o.gx = 2 * X / (w * w) * e; o.gy = 2 * Y / (w * w) * e; }
+  } else if (p.shape === 'trench') {
+    const w = 1.5 * p.shapeH, bend = 0.12 * p.len, k = 2 * Math.PI / Math.max(p.len, 40);
+    const Y = y - p.shapeY - bend * Math.sin(k * x) * 0.4, q = Y * Y / (w * w);
+    if (q < 9) { const e = p.shapeH * Math.exp(-q); o.d = H + e; o.gy = -2 * Y / (w * w) * e; o.gx = -o.gy * bend * 0.4 * k * Math.cos(k * x); }
+  }
+  return o;
+}
+const tmpShape = {d: 0, gx: 0, gy: 0};
+const depthAt = (p, x, y) => shapeAt(p, x, y, tmpShape).d;
+
+/* ---- objects, made of ellipsoids, boxes and rounded rods ------------------- */
+
+function buildPrims(p, objs) {
+  const out = [];
+  for (const o of objs || p.objs) {
+    if (o.type === 'patch') continue;
+    const cy = Math.cos(o.yaw * RAD), sy = Math.sin(o.yaw * RAD);
+    /* local (u along the object, w across it, up above the bottom) to scene */
+    const at = (u, w, up) => {
+      const x = o.x + u * cy - w * sy, y = o.y + u * sy + w * cy;
+      return [x, y, Math.max(0.3, depthAt(p, o.x, o.y) - o.lift - up)];
+    };
+    const onBed = (u, w, up) => {
+      const a = at(u, w, up);
+      a[2] = Math.max(0.3, depthAt(p, a[0], a[1]) - o.lift - up);
+      return a;
+    };
+    const ball = (u, w, up, r, m) => out.push({k: 0, c: at(u, w, up), h: [r, r, r], cy, sy, R: r, m});
+    const box = (u, w, up, a, b, h, m, turn) => {
+      const t = (o.yaw + (turn || 0)) * RAD;
+      out.push({k: 1, c: at(u, w, up + h / 2), h: [a / 2, b / 2, h / 2], cy: Math.cos(t), sy: Math.sin(t), R: Math.hypot(a, b, h) / 2, m});
+    };
+    const rod = (a, b, r, m) => out.push({k: 2, a, b, r, m});
+    const s = o.size;
+    if (o.type === 'sphere') ball(0, 0, s / 2, s / 2, HARD);
+    if (o.type === 'box') box(0, 0, 0, s, s, s, HARD);
+    if (o.type === 'pipe') {
+      const e = Math.max(0, s / 2 - o.thick / 2);
+      rod(onBed(-e, 0, o.thick / 2), onBed(e, 0, o.thick / 2), o.thick / 2, HARD);
+    }
+    if (o.type === 'tyre') {
+      const t = 0.14 * s, R = s / 2 - t, n = 14;
+      for (let i = 0; i < n; i++) {
+        const a = 2 * Math.PI * i / n, b = 2 * Math.PI * (i + 1) / n;
+        rod(at(R * Math.cos(a), R * Math.sin(a), t), at(R * Math.cos(b), R * Math.sin(b), t), t, WOOD);
+      }
+    }
+    if (o.type === 'rope' || o.type === 'chain') {
+      const n = o.type === 'rope' ? 26 : clamp(Math.round(s / 0.35), 12, 60);
+      const wave = u => s * (0.09 * Math.sin(5.5 * u + 0.6) + 0.045 * Math.sin(12.3 * u));
+      for (let i = 0; i < n; i++) {
+        const u = i / n - 0.5, v = (i + (o.type === 'rope' ? 1 : 0.72)) / n - 0.5, r = o.thick / 2;
+        rod(onBed(u * s, wave(u), r), onBed(v * s, wave(v), r), r, o.type === 'rope' ? SOFT : HARD);
+      }
+    }
+    if (o.type === 'wreck') {
+      const L = s, B = 0.24 * L, D = 0.11 * L;
+      box(-0.06 * L, B / 2, 0, 0.62 * L, 0.025 * L, D, HARD);             // far side
+      box(-0.06 * L, -B / 2, 0, 0.62 * L, 0.025 * L, 0.7 * D, HARD);      // near side, lower
+      box(0.36 * L, B / 4, 0, 0.26 * L, 0.025 * L, 1.1 * D, HARD, -27);   // bow
+      box(0.36 * L, -B / 4, 0, 0.26 * L, 0.025 * L, 1.1 * D, HARD, 27);
+      box(-0.37 * L, 0, 0, 0.03 * L, B, 0.8 * D, HARD);                   // stern
+      for (let i = 0; i < 6; i++) box((-0.27 + 0.1 * i) * L, 0, 0, 0.02 * L, B * 0.96, (0.25 + 0.16 * (i % 3)) * D, WOOD);
+      box(-0.24 * L, 0.02 * L, 0, 0.16 * L, 0.13 * L, 0.17 * L, HARD);    // wheelhouse
+      rod(at(0.05 * L, 0, 0.09 * L), at(0.16 * L, 0.42 * L, 0.02 * L), 0.011 * L, HARD);   // fallen mast
+      box(0.1 * L, 0.3 * L, 0, 0.05 * L, 0.04 * L, 0.03 * L, HARD, 30);   // scattered pieces
+      box(-0.45 * L, -0.2 * L, 0, 0.06 * L, 0.03 * L, 0.03 * L, HARD, 60);
+      box(-0.12 * L, -0.27 * L, 0, 0.04 * L, 0.04 * L, 0.04 * L, HARD, 15);
+    }
+  }
+  return out;
+}
+
+/* First hit of the ray (ox,0,0) + t * (dx,dy,dz) with one solid. Returns t or -1
+   and leaves the outward normal in hit.n*. */
+const hit = {nx: 0, ny: 0, nz: 0};
+function hitPrim(q, ox, dx, dy, dz) {
+  if (q.k === 2) return hitRod(q, ox, dx, dy, dz);
+  const X = ox - q.c[0], Y = -q.c[1], Z = -q.c[2], h = q.h;
+  const ou = X * q.cy + Y * q.sy, ow = -X * q.sy + Y * q.cy;
+  const du = dx * q.cy + dy * q.sy, dw = -dx * q.sy + dy * q.cy;
+  let nu = 0, nw = 0, nz = 0, t;
+  if (q.k === 0) {
+    const a0 = ou / h[0], a1 = ow / h[1], a2 = Z / h[2], b0 = du / h[0], b1 = dw / h[1], b2 = dz / h[2];
+    const A = b0 * b0 + b1 * b1 + b2 * b2, B = a0 * b0 + a1 * b1 + a2 * b2, C = a0 * a0 + a1 * a1 + a2 * a2 - 1, D = B * B - A * C;
+    if (D < 0) return -1;
+    t = (-B - Math.sqrt(D)) / A;
+    if (t <= 0) return -1;
+    nu = (a0 + t * b0) / h[0]; nw = (a1 + t * b1) / h[1]; nz = (a2 + t * b2) / h[2];
+    const n = Math.hypot(nu, nw, nz);
+    nu /= n; nw /= n; nz /= n;
+  } else {
+    let t0 = -Infinity, t1 = Infinity, ax = 0, sg = 1;
+    for (let i = 0; i < 3; i++) {
+      const o = i === 0 ? ou : i === 1 ? ow : Z, d = i === 0 ? du : i === 1 ? dw : dz;
+      if (Math.abs(d) < 1e-12) { if (Math.abs(o) > h[i]) return -1; continue; }
+      const a = (-h[i] - o) / d, b = (h[i] - o) / d, lo = a < b ? a : b, hi = a < b ? b : a;
+      if (lo > t0) { t0 = lo; ax = i; sg = d > 0 ? -1 : 1; }
+      if (hi < t1) t1 = hi;
+    }
+    if (t0 > t1 || t0 <= 0) return -1;
+    t = t0;
+    if (ax === 0) nu = sg; else if (ax === 1) nw = sg; else nz = sg;
+  }
+  hit.nx = nu * q.cy - nw * q.sy; hit.ny = nu * q.sy + nw * q.cy; hit.nz = nz;
+  return t;
+}
+function hitRod(q, ox, dx, dy, dz) {
+  const a = q.a, b = q.b, r = q.r;
+  const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], X = ox - a[0], Y = -a[1], Z = -a[2];
+  const bb = bx * bx + by * by + bz * bz, bd = bx * dx + by * dy + bz * dz, bo = bx * X + by * Y + bz * Z;
+  let best = -1;
+  if (bb > 0) {
+    const od = X * dx + Y * dy + Z * dz, oo = X * X + Y * Y + Z * Z;
+    const A = bb - bd * bd, B = bb * od - bo * bd, C = bb * (oo - r * r) - bo * bo, D = B * B - A * C;
+    if (A > 1e-12 && D >= 0) {
+      const t = (-B - Math.sqrt(D)) / A, s = bo + t * bd;
+      if (t > 0 && s > 0 && s < bb) {
+        const k = s / bb;
+        hit.nx = (X + t * dx - k * bx) / r; hit.ny = (Y + t * dy - k * by) / r; hit.nz = (Z + t * dz - k * bz) / r;
+        return t;
+      }
+    }
+  }
+  for (const e of [a, b]) {
+    const x = ox - e[0], y = -e[1], z = -e[2], B = x * dx + y * dy + z * dz, D = B * B - (x * x + y * y + z * z - r * r);
+    if (D < 0) continue;
+    const t = -B - Math.sqrt(D);
+    if (t > 0 && (best < 0 || t < best)) { best = t; hit.nx = (x + t * dx) / r; hit.ny = (y + t * dy) / r; hit.nz = (z + t * dz) / r; }
+  }
+  return best;
+}
+
+/* ---- the picture ------------------------------------------------------------ */
+
+/* The work is split in two so that it is quick enough for live controls:
+   1. ground lines: echo of the bare bottom along lines square to the track,
+      a fixed distance apart, with relief, slopes, texture and hill shadows;
+   2. for every ping a fan of K slices across the two way beam, which picks its
+      values from the ground lines and adds the objects and their shadows. */
+function makeEngine(p, quality, store) {
+  const far = quality && quality.far, d = far ? quality.far : derive(p, quality);
+  const rMax = far ? d.rCalc : p.range, bin = far ? Math.max(d.bin, rMax / 700) : d.bin, nb = Math.ceil(rMax / bin);
+  const H = p.depth, sl = undb(SOURCE_LEVEL), bed = BEDS[p.bed], prims = buildPrims(p), prep = noiseTile();
+  const patches = p.objs.filter(o => o.type === 'patch').map(o => ({x: o.x, y: o.y, r: o.size / 2, m: BEDS[o.mat]}));
+
+  const dMin = p.shape === 'mound' ? H - Math.min(p.shapeH, 0.8 * H) : p.shape === 'slope' ? 0.2 * H : H;
+  const yMax = Math.sqrt(Math.max(rMax ** 2 - (0.9 * dMin) ** 2, 1)) + 1;
+  const dy = 0.9 * bin, n = Math.ceil(yMax / dy) + 2;
+  /* distance between ground lines: fine enough for the strip one ping sees */
+  const sx = far ? Math.max(0.3, d.footprint(d.ru) / 2, bin) : Math.max(0.1, d.footprint(H) / 2, bin * 1.2, d.stride * d.step * 0.9 * (d.stride > 1));
+  const ene = new Float64Array(n), acc = new Float64Array(nb + 1), pre = new Float64Array(nb + 2);
+  const nCov = 2 * n, cover = new Float32Array(nCov), part = new Float32Array(nCov), coverY = new Float32Array(nCov).fill(1e9);
+  const att = new Float64Array(nb + 2);
+  for (let i = 0; i < att.length; i++) att[i] = undb(-2 * d.alpha * (i + 0.5) * bin);
+  /* faint echo of the particles in the water: the shell of water at this range,
+     from level down to the bottom, seen through the beam */
+  const haze = new Float64Array(nb);
+  for (let i = 0, seen = 0, dep0 = Math.PI / 2, r; i < nb; i++) {
+    r = (i + 0.5) * bin;
+    if (i === 0) for (let q = 0.5; q < 90; q++) seen += d.beam2(q * RAD) * RAD;
+    for (const lowest = Math.asin(Math.min(1, H / r)); dep0 > lowest; dep0 -= 0.005) seen -= d.beam2(dep0) * 0.005;
+    haze[i] = sl * undb(p.sv) * d.theta2 * d.delta * Math.max(0, seen) * att[i] / (r * r);
+  }
+  const BT = 1024, beam = new Float64Array(BT + 2);
+  for (let i = 0; i <= BT + 1; i++) beam[i] = d.beam2(Math.asin(Math.min(1, i / BT)));   // by the sine of the depression
+
+  /* fan of slices along the track, weighted with the two way beam */
+  const psiMax = Math.min(d.lambda / p.ap, 1), K = far ? 3 : d.K, psi = [], wPsi = [];
+  let sum = 0;
+  for (let k = 0; k < K; k++) {
+    psi[k] = psiMax * ((2 * k + 1) / K - 1);
+    wPsi[k] = beamAlong(psi[k], d.lambda, p.ap) ** 2;
+    sum += wPsi[k];
+  }
+  for (let k = 0; k < K; k++) wPsi[k] *= d.theta2 / sum;
+
+  /* close in, the strip is as wide as the array: let the slices start spread out */
+  const startOf = ps => 0.35 * p.ap * ps / psiMax;
+
+  /* seabed under one point: depth, slopes, material, texture brightness */
+  const g = {d: 0, gx: 0, gy: 0};
+  let gm = bed, gb = 1;
+  const relief = p.tex / 2, sT = p.tex * 0.23026 * 0.7071, bias = Math.exp(-0.5 * (p.tex * 0.23026) ** 2);
+  const F1 = 1 / 0.06, F2 = 1 / 0.5, C2 = Math.cos(0.65) * F2, S2 = Math.sin(0.65) * F2;
+  const kr = 2 * Math.PI / p.ripL, krx = kr * Math.sin(p.ripA * RAD), kry = kr * Math.cos(p.ripA * RAD);
+  const ripAmp = p.ripH / 2 * clamp(p.ripL / (3 * dy) - 0.5, 0, 1);
+  const fineFade = Math.min(1, 0.12 / dy);
+  const lift = new Float64Array(2049);                                 // exp table for the brightness
+  for (let i = 0; i <= 2048; i++) lift[i] = bias * Math.exp(sT * (i / 128 - 8));
+  const T1 = {h: 0, x: 0, y: 0, b: 0}, T2 = {h: 0, x: 0, y: 0, b: 0};
+  function sample(u, v, o) {
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, i0 = i & MASK, i1 = i + 1 & MASK;
+    const j0 = (j & MASK) * TILE, j1 = (j + 1 & MASK) * TILE;
+    const p0 = (j0 + i0) * 4, p1 = (j0 + i1) * 4, p2 = (j1 + i0) * 4, p3 = (j1 + i1) * 4;
+    const w3 = a * b, w1 = a - w3, w2 = b - w3, w0 = 1 - a - w2;
+    o.h = w0 * prep[p0] + w1 * prep[p1] + w2 * prep[p2] + w3 * prep[p3];
+    o.x = w0 * prep[p0 + 1] + w1 * prep[p1 + 1] + w2 * prep[p2 + 1] + w3 * prep[p3 + 1];
+    o.y = w0 * prep[p0 + 2] + w1 * prep[p1 + 2] + w2 * prep[p2 + 2] + w3 * prep[p3 + 2];
+    o.b = w0 * prep[p0 + 3] + w1 * prep[p1 + 3] + w2 * prep[p2 + 3] + w3 * prep[p3 + 3];
+  }
+  const flatShape = p.shape === 'flat', textured = p.tex > 0, needCoarse = textured || patches.length > 0 || ripAmp > 0;
+  function ground(x, y) {
+    if (flatShape) { g.d = H; g.gx = 0; g.gy = 0; } else shapeAt(p, x, y, g);
+    gm = bed; gb = 1;
+    if (!needCoarse) return;
+    sample(x * C2 + y * S2 + 900, y * C2 - x * S2 + 900, T2);
+    let a1 = bed.a1, a2 = bed.a2, rip = 1;
+    for (let i = 0; i < patches.length; i++) {
+      const q = patches[i], X = (x - q.x) / q.r, Y = (y - q.y) / q.r, w = (1 + 0.22 * T2.b - X * X - Y * Y) * 5;
+      if (w > 0) {
+        const t = w < 1 ? w : 1;
+        gm = q.m; a1 += (q.m.a1 - a1) * t; a2 += (q.m.a2 - a2) * t; rip = 1 - t;
+      }
+    }
+    if (textured) {
+      sample(x * F1 + 7000, y * F1 + 7000, T1);
+      a1 *= relief * fineFade; a2 *= relief;
+      g.d -= a1 * T1.h + a2 * T2.h;
+      g.gx -= a1 * F1 * T1.x + a2 * (T2.x * C2 - T2.y * S2);
+      g.gy -= a1 * F1 * T1.y + a2 * (T2.x * S2 + T2.y * C2);
+      gb = lift[clamp((T1.b * fineFade + T2.b + 8) * 128, 0, 2048) | 0];
+    }
+    if (ripAmp > 0 && rip > 0) {
+      const f = krx * x + kry * y + 0.9 * T2.h, s = Math.sin(f), c = Math.cos(f), A = ripAmp * rip * (1 + 0.25 * T2.b);
+      g.d -= A * s; g.gx -= A * c * krx; g.gy -= A * c * kry;
+    }
+  }
+
+  /* one ground line: echo per metre across, distance rho, steepest view so far.
+     The lines do not depend on the solid objects: while one is dragged they are
+     taken over from the engine before. */
+  const OFF = Math.ceil((1.2 * psiMax * rMax + 5 * d.ru + 50) / sx);
+  const groundKey = [nb, rMax, sx, OFF, patches.map(q => [q.x, q.y, q.r, q.m.name]), p.bed, p.f, p.water, p.temp, p.depth, p.tilt, p.vb, p.tex, p.len,
+    p.shape, p.shapeH, p.shapeY, p.ripH, p.ripL, p.ripA].join();
+  const lines = (store && store.get(groundKey)) || [[], []];
+  if (store) { store.delete(groundKey); store.set(groundKey, lines); while (store.size > 4) store.delete(store.keys().next().value); }
+  let builds = 0;
+  function line(j, side) {
+    const list = lines[side > 0 ? 1 : 0];
+    let L = list[j + OFF];
+    if (L) return L;
+    builds++;
+    L = {e: new Float32Array(n), rho: new Float32Array(n), run: new Float32Array(n), top: 0};
+    const x = j * sx;
+    let top = -1;
+    for (let i = 0; i < n; i++) {
+      const y = i * dy;
+      ground(x, side * y);
+      const D = g.d > 0.3 ? g.d : 0.3, r2 = y * y + D * D, r = Math.sqrt(r2), u = y / D;
+      L.rho[i] = r; L.run[i] = top;
+      if (u < top) continue;
+      top = u;
+      const nn = Math.sqrt(1 + g.gx * g.gx + g.gy * g.gy), cg = (D - g.gy * side * y) / (r * nn);
+      if (cg <= 0 || r >= rMax) continue;
+      const c2 = cg * cg, v = (1 - c2) / (c2 * 2 * gm.s * gm.s);
+      let sb = gm.mu * c2;
+      if (v < 14) sb += gm.r2 / (8 * Math.PI * gm.s * gm.s * c2 * c2) * Math.exp(-v);
+      L.e[i] = nn * sb * gb * beam[D / r * BT | 0] * att[r / bin | 0] / (r2 * r) * 1e6;   // 1e6: stay inside float32
+    }
+    L.top = top;
+    return list[j + OFF] = L;
+  }
+
+  function put(r0, r1, e) {
+    if (r1 < r0) { const t = r0; r0 = r1; r1 = t; }
+    const a = r0 / bin, b = r1 / bin, i0 = a | 0, i1 = b | 0;
+    if (i0 >= nb) return;
+    if (i0 === i1 || b - a < 1e-9) { acc[i0] += e; return; }
+    const k = e / (b - a);
+    for (let i = i0; i <= i1 && i < nb; i++) acc[i] += k * ((b < i + 1 ? b : i + 1) - (a > i ? a : i));
+  }
+
+  /* Objects in one slice, which is cut into thinner ones so that small things
+     are not missed between two slices. Sets span to the covered cells. */
+  const rayA = new Float64Array(400), rayB = new Float64Array(400), rayY = new Float64Array(400);
+  const span = [0, -1], dPsi = 2 * psiMax / K;
+  function objects(xs, side, k, L, du, farthest) {
+    span[0] = nCov; span[1] = -1;
+    const M = clamp(Math.ceil(dPsi * farthest / (far ? 0.6 : Math.max(0.15, 0.4 * d.stride * d.step))), 1, 16);
+    for (let m = 0; m < M; m++) thinSlice(xs, side, psi[k] + dPsi * ((m + 0.5) / M - 0.5), M, L, du);
+  }
+  /* nearest object first; every ray that hits also covers what lies behind it */
+  function thinSlice(xs, side, ps, M, L, du) {
+    const sp = Math.sin(ps), cp = Math.cos(ps), tp = sp / cp, list = [], x0 = xs + startOf(ps);
+    const weight = beamAlong(ps, d.lambda, p.ap) ** 2 * dPsi / M;
+    let p0 = nCov, p1 = -1;
+    for (const q of prims) {
+      let lo, hi, R;
+      if (q.k === 2) {
+        const da = q.a[0] - x0 - tp * Math.hypot(q.a[1], q.a[2]), db_ = q.b[0] - x0 - tp * Math.hypot(q.b[1], q.b[2]), w = q.r;
+        if ((da > w && db_ > w) || (da < -w && db_ < -w)) continue;
+        let s0 = 0, s1 = 1;
+        if (Math.abs(da - db_) > 1e-9) {
+          const sa = (da - w) / (da - db_), sb = (da + w) / (da - db_);
+          s0 = clamp(Math.min(sa, sb), 0, 1); s1 = clamp(Math.max(sa, sb), 0, 1);
+        }
+        lo = 9; hi = -9; R = 0;
+        for (const s of [s0, s1]) {
+          const Y = side * (q.a[1] + s * (q.b[1] - q.a[1])), Z = q.a[2] + s * (q.b[2] - q.a[2]), h = Math.hypot(Y, Z);
+          const m = Math.atan2(Y, Z), dl = Math.asin(Math.min(1, w / h));
+          lo = Math.min(lo, m - dl); hi = Math.max(hi, m + dl); R += h / 2;
+        }
+      } else {
+        const Y = side * q.c[1], h = Math.hypot(Y, q.c[2]), e = q.c[0] - x0 - tp * h;
+        if (Math.abs(e) > q.R) continue;
+        const dl = Math.asin(Math.min(1, Math.sqrt(q.R * q.R - e * e) / h)), m = Math.atan2(Y, q.c[2]);
+        lo = m - dl; hi = m + dl; R = h;
+      }
+      lo = Math.max(lo, 0.0001); hi = Math.min(hi, 1.56);
+      if (hi > lo) list.push({q, lo, hi, R});
+    }
+    list.sort((a, b) => a.R - b.R);
+    for (const {q, lo, hi, R} of list) {
+      const N = clamp(Math.ceil((hi - lo) * R / bin * 1.5), q.k === 2 ? 24 : 48, 400), dt = (hi - lo) / N;
+      let hits = 0;
+      for (let j = 0; j < N; j++) {
+        const th = lo + (j + 0.5) * dt, st = Math.sin(th), ct = Math.cos(th);
+        const dY = side * cp * st, dz = cp * ct, t = hitPrim(q, x0, sp, dY, dz);
+        if (t < 0) continue;
+        const yh = t * cp * st, i = yh / dy | 0;
+        if (i >= n || L.run[i] > st / ct) continue;            // behind a rise, or out of range
+        const ua = Math.tan(th - dt / 2) / du, ub = Math.min(Math.tan(Math.min(th + dt / 2, 1.565)) / du, nCov - 1);
+        const free = 1 - Math.min(1, part[Math.min(st / ct / du | 0, nCov - 1)]);
+        rayA[hits] = ua; rayB[hits] = ub; rayY[hits++] = yh;
+        const cg = -(sp * hit.nx + dY * hit.ny + dz * hit.nz);
+        if (cg < 0.02 || free <= 0 || t >= rMax) continue;
+        put(t - 0.4 * bin, t + 0.4 * bin, weight * dt / cg * scatter(q.m, cg) * free * beam[ct * BT | 0] * att[t / bin | 0] / (t * t));
+      }
+      for (let j = 0; j < hits; j++) {                          // only now, so that it does not hide itself
+        const ua = rayA[j], ub = rayB[j], ia = Math.max(0, ua | 0), ib = ub | 0;
+        for (let c = ia; c <= ib; c++) {
+          part[c] += Math.max(0, Math.min(ub, c + 1) - Math.max(ua, c));
+          if (rayY[j] < coverY[c]) coverY[c] = rayY[j];
+        }
+        if (ia < p0) p0 = ia;
+        if (ib > p1) p1 = ib;
+      }
+    }
+    for (let c = p0; c <= p1; c++) { cover[c] += (part[c] < 1 ? part[c] : 1) / M; part[c] = 0; }
+    if (p0 < span[0]) span[0] = p0;
+    if (p1 > span[1]) span[1] = p1;
+  }
+
+  /* Wide beams and hilly bottoms: the slices differ in range, so bin each alone. */
+  const perSlice = psiMax > 0.02 || !flatShape;
+  function deposit(rho, stretch) {
+    for (let i = 0; i < n - 1; i++) if (ene[i] > 0) put(rho[i] * stretch, rho[i + 1] * stretch, ene[i]);
+  }
+
+  /* Mean echo strength against slant range for a ping sent from x = xs. */
+  const reachX = 1.1 * psiMax * rMax + p.ap;
+  function echo(xs, side, out) {
+    acc.fill(0); ene.fill(0);
+    const mid = line(Math.round(xs / sx), side);
+    const du = mid.top * 1.02 / nCov;
+    let near = false, farthest = 0;
+    for (const q of prims) {
+      const a = q.k === 2 ? Math.min(q.a[0], q.b[0]) - q.r : q.c[0] - q.R, b = q.k === 2 ? Math.max(q.a[0], q.b[0]) + q.r : q.c[0] + q.R;
+      if (a < xs + reachX && b > xs - reachX) { near = true; farthest = Math.max(farthest, q.k === 2 ? Math.hypot(q.a[1], q.a[2]) : Math.hypot(q.c[1], q.c[2])); }
+    }
+    for (let k = 0; k < K; k++) {
+      const tp = Math.tan(psi[k]), x0 = xs + startOf(psi[k]);
+      let c0 = 1, c1 = 0;
+      if (near) { objects(xs, side, k, mid, du, farthest); c0 = span[0]; c1 = span[1]; }
+      const w = wPsi[k] * dy * 1e-6, rho = mid.rho;
+      const a = x0 / sx, b = tp / sx, hidden = c1 >= c0;
+      for (let i = 0; i < n;) {                                  // stretches between the same two ground lines
+        const j = Math.floor(a + b * rho[i]), A = line(j, side).e, B = line(j + 1, side).e;
+        for (; i < n; i++) {
+          const f = a + b * rho[i] - j;
+          if (f < 0 || f >= 1) break;
+          let e = A[i] + (B[i] - A[i]) * f;
+          if (hidden && e > 0) {
+            const y = i * dy, c = y / Math.sqrt(rho[i] * rho[i] - y * y) / du | 0;
+            if (c >= c0 && c <= c1 && coverY[c] < y) e *= 1 - (cover[c] < 1 ? cover[c] : 1);
+          }
+          ene[i] += w * e;
+        }
+      }
+      if (perSlice) { deposit(line(Math.round((x0 + tp * rMax / 2) / sx), side).rho, 1 / Math.cos(psi[k])); ene.fill(0); }
+      if (hidden) { cover.fill(0, c0, c1 + 1); coverY.fill(1e9, c0, c1 + 1); }
+    }
+    if (!perSlice) deposit(mid.rho, 1);
+    /* the pulse: an echo lasts as long as the pulse, so sum over its length */
+    pre[0] = 0;
+    for (let i = 0; i < nb; i++) pre[i + 1] = pre[i] + acc[i];
+    const W = Math.max(d.delta, bin), half = W / bin / 2, scale = sl * d.delta / W;
+    const at = v => { if (v <= 0) return 0; if (v >= nb) return pre[nb]; const i = v | 0; return pre[i] + acc[i] * (v - i); };
+    for (let i = 0; i < nb; i++) out[i] = scale * (at(i + 0.5 + half) - at(i + 0.5 - half)) + haze[i];
+    /* the transmitted pulse leaks straight into the receiver */
+    const leak = Math.max(1, Math.ceil(Math.max(d.delta, 0.12) / bin));
+    for (let i = 0; i < leak && i < nb; i++) out[i] += 1e19;
+    return out;
+  }
+
+  const xOfRow = i => (i * d.stride + (d.stride - 1) / 2 + 0.5) * d.step;
+  let last = [];
+  function row(i, side) {                                       // small cache: ghosts need neighbouring pings
+    const key = i * 2 + (side > 0 ? 1 : 0), f = last.find(q => q.key === key);
+    if (f) return f.e;
+    const e = echo(xOfRow(i), side, last.length >= 12 ? last[0].e : new Float32Array(nb));
+    if (last.length >= 12) last.shift();
+    last.push({key, e});
+    return e;
+  }
+
+  /* Echoes of older pings land on top (ghosts, m > 0). If the display range is
+     longer than the time between pings, the next pings follow (m < 0). */
+  const outer = !far && d.rCalc > p.range ? makeEngine(p, {far: d}, store) : null;
+  const mMax = Math.floor(d.rCalc / d.ru), mMin = -Math.floor(p.range / d.ru);
+  const looks = Math.max(1, bin / d.delta) * d.stride;
+  function rows(a, b, opt) {
+    const out = new Float32Array((b - a) * 2 * nb);
+    for (let i = a; i < b; i++) for (let s = 0; s < 2; s++) {
+      const base = ((i - a) * 2 + s) * nb, side = s ? 1 : -1;
+      for (let m = mMin; m <= mMax; m++) {
+        const shift = m * d.ru, i2 = d.stride === 1 ? i - m : i;
+        if (m === 0) { const e = row(i, side); for (let j = 0; j < nb; j++) out[base + j] += e[j]; continue; }
+        const j0 = Math.max(0, Math.ceil(-shift / bin)), j1 = Math.min(nb, Math.floor((p.range - shift) / bin));
+        if (j1 > j0) mix(out, base, j0, j1, row(i2, side), shift, bin);
+        if (outer) mix(out, base, Math.max(j0, j1), Math.min(nb, Math.floor((d.rCalc - shift) / bin)), outer.row(i2, side), shift, outer.bin);
+      }
+      if (!(opt && opt.plain)) speckle(out, base, nb, (i * d.stride) * 2 + s, d.noiseLin, looks, d.delta / bin);
+    }
+    return out;
+  }
+  function mix(out, base, j0, j1, e, shift, eBin) {
+    for (let j = j0; j < j1; j++) {
+      const v = Math.max(0, ((j + 0.5) * bin + shift) / eBin - 0.5), i0 = v | 0, w = v - i0;
+      if (i0 < e.length) out[base + j] += e[i0] * (1 - w) + (i0 + 1 < e.length ? e[i0 + 1] : 0) * w;
+    }
+  }
+  return {d, bin, nb, echo, row, rows, xOfRow, prims, stats: () => ({builds, n, sx, K}),
+    ground: (x, y) => { ground(x, y); return {d: g.d, gx: g.gx, gy: g.gy, b: gb, m: gm}; }};
+}
+
+/* Adds the noise and the grain that every coherent sonar has: many small echoes
+   add up in and out of step, so the strength of one cell is random with an
+   exponential spread. `looks` cells averaged give a calmer picture. A normal
+   deviate is turned into it with the Wilson-Hilferty cube. */
+let gauss = null;
+function speckle(a, base, nb, seed, noise, looks, pulse) {
+  if (!gauss) {
+    const r = mulberry(77);
+    gauss = Float32Array.from({length: 65536}, () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()));
+  }
+  let s = Math.imul(seed + 1, 0x9E3779B1) | 1;
+  const next = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return gauss[s >>> 9 & 65535]; };
+  for (let i = 0; i < 4; i++) next();
+  const w = Math.max(1, Math.round(pulse)), ring = new Float32Array(w), k = 1 / Math.sqrt(w);
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += ring[i] = next();
+  const c1 = 1 - 1 / (9 * looks), c2 = 1 / (3 * Math.sqrt(looks));
+  for (let i = 0; i < nb; i++) {
+    let z;
+    if (w === 1) z = next();
+    else { const q = i % w; sum -= ring[q]; sum += ring[q] = next(); z = sum * k; }
+    const f = c1 + c2 * z;
+    a[base + i] = (a[base + i] + noise) * (f > 0 ? f * f * f : 0);
+  }
+}
+
+/* ---- geometry for the drawings and the shadow ruler ------------------------- */
+
+/* Height above a flat bottom of whatever throws a shadow that ends at slant
+   range rEnd and begins at rTop, seen from height H: similar triangles. */
+const heightFromShadow = (H, rTop, rEnd) => H * (rEnd - rTop) / rEnd;
+const groundRange = (r, H) => r > H ? Math.sqrt(r * r - H * H) : 0;
+
+/* Bottom profile square to the track at x. top[i]: steepest view so far. */
+function profile(p, x, side, yMax, n) {
+  const y = new Float64Array(n), z = new Float64Array(n), r = new Float64Array(n), seen = new Uint8Array(n);
+  let top = -1;
+  for (let i = 0; i < n; i++) {
+    y[i] = yMax * i / (n - 1); z[i] = depthAt(p, x, side * y[i]); r[i] = Math.hypot(y[i], z[i]);
+    const u = y[i] / z[i];
+    if (u >= top) { seen[i] = 1; top = u; }
+  }
+  return {y, z, r, seen};
+}
+
+/* Where does the echo of slant range r come from on the bottom? null = water. */
+function slantToGround(p, x, side, r) {
+  const q = profile(p, x, side, r, 400);
+  for (let i = 0; i < 400; i++) if (q.r[i] >= r && q.seen[i]) return q.y[i];
+  return null;
+}
+
+/* Echo and shadow of one object at track position x:
+   first: slant range of its first echo; top: slant range of the point that
+   throws the far end of the shadow; from, to: shadow on the bottom. */
+function objectShadow(p, o, x) {
+  const side = o.y >= 0 ? 1 : -1, prims = buildPrims(p, [o]);
+  const span = Math.abs(o.y) + o.size, q = profile(p, x, side, Math.max(4 * span, 3 * p.range), 3000);
+  let res = null;
+  let lo = 1.56, hi = 0;
+  for (const q of prims) for (const [c, R] of q.k === 2 ? [[q.a, q.r], [q.b, q.r]] : [[q.c, q.R]]) {
+    const h = Math.hypot(c[1], c[2]), a = Math.atan2(side * c[1], c[2]), e = Math.asin(Math.min(1, R / h));
+    lo = Math.min(lo, a - e); hi = Math.max(hi, a + e);
+  }
+  lo = Math.max(0, lo); hi = Math.min(1.56, hi);
+  const N = 1500;
+  let gi = 0;
+  for (let j = 0; j < N; j++) {
+    const th = lo + (j + 0.5) / N * (hi - lo), st = Math.sin(th), ct = Math.cos(th);
+    let t = Infinity;
+    if (hi <= lo) break;
+    for (const pr of prims) { const v = hitPrim(pr, x, 0, side * st, ct); if (v > 0 && v < t) t = v; }
+    if (t === Infinity) continue;
+    while (gi < 2999 && q.y[gi] / q.z[gi] < st / ct) gi++;
+    if (!res) res = {first: t, top: t, from: q.r[gi], to: q.r[gi], yFrom: q.y[gi], yTo: q.y[gi], yTop: 0, zTop: 0, side};
+    if (t < res.first) res.first = t;
+    res.top = t; res.to = q.r[gi]; res.yTo = q.y[gi]; res.yTop = t * st; res.zTop = t * ct;
+  }
+  if (res) res.height = heightFromShadow(p.depth, res.top, res.to);
+  return res;
+}
+
+return {SOURCE_LEVEL, BEDS, BED_KEYS, NUM, ENUM, OBJ_TYPES, OBJ_DEF, MAX_OBJ, clamp, db, undb, newObject, sanitize, soundSpeed,
+  absorption, noiseDensity, beamAlong, beamElevation, scatter, derive, depthAt, shapeAt, buildPrims, hitPrim, hit, makeEngine,
+  heightFromShadow, groundRange, profile, slantToGround, objectShadow};
+})();
+</script>
+
+<script>
+/* ==========================================================================
+   PAGE: controls, drawing, background workers. Uses only SideEye (engine).
+   ========================================================================== */
+(() => {
+'use strict';
+const E = SideEye, $ = id => document.getElementById(id), O = E.newObject;
+const fix = (v, n) => (Math.abs(v) < 0.5 * 10 ** -n ? 0 : v).toFixed(n);
+const metres = v => v >= 100 ? fix(v, 0) + ' m' : v >= 1 ? fix(v, 1) + ' m' : v >= 0.01 ? fix(v * 100, v < 0.1 ? 1 : 0) + ' cm' : fix(v * 1000, 1) + ' mm';
+
+/* ---- texts ----------------------------------------------------------------- */
+const TYPE_NAME = {sphere: 'Sphere', box: 'Box', pipe: 'Pipe', tyre: 'Tyre', rope: 'Rope', chain: 'Chain', wreck: 'Wreck', patch: 'Bottom patch'};
+/* [setting, label, unit, step, explanation, 'log'] or [setting, label, choices, explanation] */
+const GROUPS = [
+  ['Sonar', [
+    ['f', 'Frequency', 'kHz', 1, 'High: fine detail, short reach. Low: far reach, coarse picture.', 'log'],
+    ['ap', 'Array length', 'm', 0.005, 'A longer array has a narrower beam, so the picture stays sharp along the track.', 'log'],
+    ['cyc', 'Pulse length', 'cycles', 1, 'A short pulse separates things that lie close together. A long one carries more energy.'],
+    ['tilt', 'Tilt below horizontal', 'deg', 1, 'Where the middle of the beam points. 0 is sideways, 80 almost straight down.'],
+    ['vb', 'Vertical beam width', 'deg', 1, 'How tall the fan of sound is, from half power to half power. Wide covers near and far at once.'],
+  ]],
+  ['Boat and range', [
+    ['v', 'Speed', 'm/s', 0.1, 'Faster boats leave more bottom between two pings.'],
+    ['prf', 'Ping rate', 'per s', 0.5, 'More pings give a denser picture, but each echo needs time to come home.', 'log'],
+    ['range', 'Range to each side', 'm', 1, 'How far to each side the picture reaches.', 'log'],
+    ['len', 'Track shown', 'm', 5, 'Length of the stretch the boat has sailed.'],
+  ]],
+  ['Water and bottom', [
+    ['depth', 'Water depth', 'm', 0.5, 'Distance from the sonar down to the bottom.'],
+    ['water', 'Water', {sea: 'Sea water', fresh: 'Fresh water'}, 'Dissolved salts swallow sound. In a lake the same sonar reaches farther.'],
+    ['temp', 'Temperature', '°C', 1, 'Changes the speed of sound and the absorption a little.'],
+    ['sv', 'Particles in the water', 'dB', 1, 'Silt and plankton send back a faint haze. It shows in the water column and in the shadows.'],
+    ['bed', 'Bottom', {mud: 'Mud', sand: 'Sand', gravel: 'Gravel', rock: 'Rock'}, 'Rough, hard bottoms send more sound back and look brighter.'],
+    ['tex', 'Texture', 'dB', 0.1, 'How uneven the bottom is, in brightness and in small bumps. 0 is perfectly smooth.'],
+    ['shape', 'Large shape', {flat: 'Flat', slope: 'Slope down to starboard', mound: 'Mound', trench: 'Trench'}, 'Sides that face the sonar are bright, sides that face away are dark.'],
+    ['shapeH', 'Height or depth of the shape', 'm', 0.1, 'Height of the mound, depth of the trench, or the drop of the slope over 25 m.'],
+    ['shapeY', 'Position of the shape', 'm', 0.5, 'Distance from the track: minus is port, plus is starboard. You can also drag it in the view from above.'],
+    ['ripH', 'Sand ripples: height', 'm', 0.01, 'From trough to crest. 0 switches the ripples off.'],
+    ['ripL', 'Sand ripples: spacing', 'm', 0.1, 'From one crest to the next.', 'log'],
+    ['ripA', 'Sand ripples: direction', 'deg', 1, '0: crests along the track, easy to see. 90: crests across the track, nearly invisible.'],
+  ]],
+  ['Objects', []],
+  ['Picture', [
+    ['gain', 'Brightness over range', {tvg: 'Gain grows with time', even: 'Even out beam and angle', raw: 'As received'}, 'Far echoes are weak. Every sonar turns up the gain with time; processing can also remove the shape of the beam.'],
+    ['pal', 'Colours', {copper: 'Copper', grey: 'Grey, strong is white', inverse: 'Grey, strong is black'}, 'Only a matter of taste. Shadows are easiest to judge when strong echoes are light.'],
+    ['con', 'Contrast', '', 0.05, 'Stretches the difference between weak and strong echoes.'],
+    ['bri', 'Brightness', 'dB', 0.5, 'Makes everything lighter or darker.'],
+    ['lo', 'Darkest level', 'dB', 1, 'Echoes weaker than this are drawn in the darkest colour. 0 dB is ordinary sand in the middle of the beam.'],
+    ['hi', 'Brightest level', 'dB', 1, 'Echoes stronger than this are all drawn in the lightest colour.'],
+  ]],
+];
+const OBJ_CTL = {
+  y: ['Across the track', 'm', 0.1, 'Minus is port, plus is starboard.'],
+  x: ['Along the track', 'm', 0.1, 'Distance from the start of the track.'],
+  size: ['Size', 'm', 0.1, 'Diameter, edge or length.'],
+  thick: ['Thickness', 'm', 0.01, 'Diameter of the pipe, rope or chain.'],
+  lift: ['Height above the bottom', 'm', 0.1, 'Lift it and the shadow lets go of the object.'],
+  yaw: ['Heading', 'deg', 1, 'Turn it. Long, smooth things shine only when the sound meets them side on.'],
+};
+const DISPLAY_ONLY = new Set(['geom', 'gain', 'pal', 'con', 'bri', 'lo', 'hi']);
+
+const scene = [O('wreck', 40, 15, {yaw: 25}), O('sphere', 14, 12, {size: 1.2}), O('box', 16, -11, {yaw: 20}), O('pipe', 36, -17, {size: 16, yaw: 12}),
+  O('tyre', 27, 8, {size: 1.1}), O('chain', 25, -7, {size: 9, yaw: 60}), O('patch', 50, -14, {size: 17})];
+const PRESETS = [
+  ['First look', 'The dark band in the middle is water: the first echo comes from the bottom straight below. Every object is a bright spot with a dark shadow pointing away from the track.', {objs: scene}],
+  ['High frequency', 'At 900 kHz the wreck shows its ribs and the chain is a fine line, but the outer part of the picture drowns in noise. Compare with the low frequency next to it.', {f: 900, range: 60, len: 80, prf: 9, depth: 12, objs: far(20)}],
+  ['Low frequency', 'At 100 kHz the bottom is still clear at the edge, but the wreck is blurred along the track, the pipe is wider than it should be and the tyre has all but gone.', {f: 100, range: 60, len: 80, prf: 9, depth: 12, objs: far(20)}],
+  ['Pinging too fast', 'A wreck in the water column? It lies 49 m to port, outside the picture, and its echo arrives after the next ping has left. Set the ping rate to 8 and it is gone; set the range to 70 as well and you see where it really is.', {f: 200, prf: 20, range: 35, len: 60, depth: 20, tilt: 30, water: 'fresh', bed: 'sand', objs: [O('wreck', 32, -49, {size: 20, yaw: 15}), O('box', 16, 22, {size: 1.5}), O('sphere', 40, 19, {size: 1.5}), O('patch', 46, 27, {size: 16})]}],
+  ['Boat too fast', 'Two pings lie 1.7 m apart. Near the track the beam is far narrower than that, so the spheres close in are missed or show in a single line.', {v: 5, prf: 3, range: 40, len: 80, ap: 0.5, objs: [6, 10, 16, 24, 34].flatMap((y, i) => [O('sphere', 14 + 12.7 * i, y, {size: 0.8}), O('sphere', 20.3 + 12.1 * i, -y, {size: 0.8})])}],
+  ['Beam too steep', 'Tilted 70 degrees down, the beam lights a bright strip near the track and leaves the rest in the dark. Bring the tilt back to 35 and the outer objects return.', {tilt: 70, vb: 35, objs: scene}],
+  ['Shadow gives height', 'To starboard stand boxes of 1, 2 and 3 m: drag from an echo to the end of its shadow to measure the height. To port hang three equal balls, each higher than the last: the higher, the farther the shadow lies from its echo.', {tex: 1.2, objs: [1, 2, 3].map((h, i) => O('box', 14 + 16 * i, 14, {size: h})).concat([8, 14, 21].map((y, i) => O('sphere', 14 + 16 * i, -y, {size: 1.2, lift: i * 1.2})))}],
+  ['Wreck', 'Hull, wheelhouse and the fallen mast throw one shadow each. The shadow often tells you more about the shape than the echo does. The thin rope to port is hard to see at all.', {range: 25, len: 50, f: 600, prf: 20, tex: 1.6, objs: [O('wreck', 25, 13, {size: 20, yaw: 8}), O('rope', 14, -11, {size: 18, yaw: 70}), O('tyre', 34, -9), O('patch', 38, -16, {size: 13, mat: 'mud'})]}],
+  ['Ripples and patches', 'Ripples show when their crests run along the track. Turn their direction to 90 degrees and they nearly vanish, although the bottom is the same.', {ripH: 0.12, ripL: 1.4, ripA: 25, objs: [O('patch', 18, 16, {size: 18, mat: 'gravel'}), O('patch', 44, -15, {size: 17, mat: 'mud'}), O('patch', 47, 17, {size: 12, mat: 'rock'})]}],
+  ['Mound and trench', 'The side of the mound that faces the sonar is bright, its back lies in shadow. Switch the large shape to Trench: now the dark side comes first.', {shape: 'mound', shapeH: 4, shapeY: 17, depth: 11, objs: [O('box', 20, -13), O('pipe', 40, -18, {size: 14, yaw: 80})]}],
+];
+function far(y) {
+  return [O('wreck', 26, y + 6, {yaw: 10}), O('chain', 58, y - 8, {size: 12, yaw: 20}), O('sphere', 52, y + 26, {size: 1.5}), O('pipe', 40, -y, {size: 22, yaw: 15}),
+    O('box', 18, -y - 14, {size: 1.5}), O('tyre', 62, -y + 5), O('patch', 62, -y - 20, {size: 22})];
+}
+
+/* ---- state, and the link that carries it ------------------------------------- */
+let S, sel = 0, presetNow = -1, cursor = null, ruler = null, lastPicture = null;
+
+function toHash(p) {
+  const parts = [];
+  for (const k in E.NUM) if (p[k] !== E.NUM[k][0]) parts.push(k + '=' + +p[k].toFixed(4));
+  for (const k in E.ENUM) if (p[k] !== (k === 'bed' ? 'sand' : E.ENUM[k][0])) parts.push(k + '=' + p[k]);
+  parts.push('o=' + p.objs.map(o => [o.type, ...[o.x, o.y, o.size, o.thick, o.lift, o.yaw].map(v => +v.toFixed(2)), o.mat].join(',')).join(';'));
+  return '#' + parts.join('&');
+}
+function fromHash(h) {
+  if (!h || h.length < 3) return null;
+  const p = {};
+  for (const part of h.slice(1).split('&')) {
+    const i = part.indexOf('=');
+    if (i > 0) { try { p[part.slice(0, i)] = decodeURIComponent(part.slice(i + 1)); } catch (e) { /* damaged link */ } }
+  }
+  if (!('o' in p) && !Object.keys(p).some(k => k in E.NUM || k in E.ENUM)) return null;
+  p.objs = (p.o || '').split(';').filter(Boolean).map(t => {
+    const [type, x, y, size, thick, lift, yaw, mat] = t.split(',');
+    return {type, x, y, size, thick, lift, yaw, mat};
+  });
+  return E.sanitize(p);
+}
+let hashTimer = 0, ownHash = '';
+function saveHash() {
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(() => { ownHash = toHash(S); try { history.replaceState(null, '', ownHash); } catch (e) { location.hash = ownHash; } }, 250);
+}
+
+/* ---- background calculation --------------------------------------------------- */
+const workerMain = () => {
+  let eng = null, id = -1;
+  const store = new Map();
+  onmessage = ev => {
+    const m = ev.data;
+    if (m.job) { id = m.id; eng = SideEye.makeEngine(m.p, m.q, store); return; }
+    if (m.id !== id) return;
+    const data = eng.rows(m.a, m.b);
+    postMessage({id, a: m.a, b: m.b, data}, [data.buffer]);
+  };
+};
+const pool = [];
+(function startWorkers() {
+  const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  try {
+    const src = $('engine').textContent + '\n(' + workerMain + ')();';
+    const url = URL.createObjectURL(new Blob([src], {type: 'text/javascript'}));
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(url), slot = {w, a: 0, b: 0, busy: false};
+      w.onmessage = ev => gotRows(slot, ev.data);
+      w.onerror = () => { pool.length = 0; run(); };                  // fall back to this thread
+      pool.push(slot);
+    }
+  } catch (e) { pool.length = 0; }
+})();
+
+let job = null, jobId = 0, dirty = false, fullTime = 400;
+const PREVIEW = {maxRows: 150, maxBins: 260, minK: 3, maxK: 5};
+function changed() { dirty = true; if (!job || job.full) run(); }
+function run() {
+  dirty = false;
+  const full = fullTime < 60 || (job && job.done && !job.full && job.version === version);
+  const q = full ? {} : PREVIEW, p = E.sanitize(S), d = E.derive(p, q);
+  job = {id: ++jobId, full, version, p, d, data: new Float32Array(d.nRows * 2 * d.nb), left: d.nRows, t0: performance.now(), done: false};
+  if (!pool.length) return runHere(job, q);
+  pool.forEach((s, i) => {
+    s.a = Math.round(d.nRows * i / pool.length); s.b = Math.round(d.nRows * (i + 1) / pool.length);
+    s.w.postMessage({job: 1, id: job.id, p, q});
+    feed(s); feed(s);
+  });
+}
+const CHUNK = 12;
+function feed(s) {
+  if (s.a >= s.b) return;
+  const b = Math.min(s.b, s.a + CHUNK);
+  s.w.postMessage({id: job.id, a: s.a, b});
+  s.a = b;
+}
+function gotRows(s, m) {
+  if (!job || m.id !== job.id) return;
+  job.data.set(m.data, m.a * 2 * job.d.nb);
+  job.left -= m.b - m.a;
+  if (job.left > 0) feed(s); else finished();
+}
+function runHere(j, q) {
+  const eng = E.makeEngine(j.p, q);
+  let a = 0;
+  (function part() {
+    if (j !== job) return;
+    const b = Math.min(j.d.nRows, a + 8);
+    j.data.set(eng.rows(a, b), a * 2 * j.d.nb);
+    j.left -= b - a; a = b;
+    if (j.left > 0) setTimeout(part, 0); else finished();
+  })();
+}
+function finished() {
+  job.done = true;
+  const ms = performance.now() - job.t0;
+  if (job.full) fullTime = ms;
+  lastPicture = {data: job.data, d: job.d, p: job.p, ms, full: job.full};
+  drawSonar();
+  document.documentElement.dataset.state = job.full && !dirty ? 'ready' : 'busy';
+  document.documentElement.dataset.ms = ms.toFixed(0);
+  if (dirty || !job.full) run();
+}
+
+/* ---- one place for every change ------------------------------------------------ */
+let version = 0;
+function touch(simulate) {
+  saveHash(); summary(); drawMap(); drawCross();
+  if (simulate) { version++; ruler = null; changed(); } else drawSonar();
+  readout();
+}
+function load(p, i) {
+  S = E.sanitize(p); sel = S.objs.length ? 0 : -1; cursor = null; ruler = null;
+  setPreset(i);
+  refreshControls(); refreshObjects(); layout(); touch(true);
+}
+function setPreset(i) {
+  presetNow = i;
+  [...$('presets').children].forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  $('look').textContent = i >= 0 ? PRESETS[i][1] : 'Your own set-up. Copy the link to keep or share it.';
+}
+
+/* ---- controls ------------------------------------------------------------------- */
+const refreshers = [];
+let uid = 0;
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in props || {}) if (k in e && k !== 'list') e[k] = props[k]; else e.setAttribute(k, props[k]);
+  e.append(...kids);
+  return e;
+}
+function slider(label, unit, step, help, lim, get, set, log) {
+  const id = 'c' + ++uid, [min, max] = lim, dec = (String(step).split('.')[1] || '').length;
+  const toPos = v => log ? Math.log(v / min) / Math.log(max / min) * 1000 : v;
+  const fromPos = s => log ? min * (max / min) ** (s / 1000) : +s;
+  const num = el('input', {type: 'text', id, inputMode: min < 0 ? 'text' : 'decimal', autocomplete: 'off'});
+  const rng = el('input', {type: 'range', min: log ? 0 : min, max: log ? 1000 : max, step: log ? 1 : step, 'aria-label': label + (unit ? ' in ' + unit : ''), 'aria-describedby': id + 'h'});
+  const show = skip => {
+    const v = get();
+    if (skip !== rng) rng.value = toPos(v);
+    if (skip !== num) num.value = +v.toFixed(v >= 100 && dec < 2 ? Math.min(dec, 1) : dec);
+    rng.setAttribute('aria-valuetext', num.value + ' ' + unit);
+  };
+  const put = (v, src) => { if (!Number.isFinite(v)) return; set(E.clamp(Math.round(v / step) * step, min, max)); show(src); };
+  rng.addEventListener('input', () => put(fromPos(rng.value), rng));
+  const read = () => parseFloat(num.value.replace(',', '.').replace('\u2212', '-'));
+  num.addEventListener('input', () => { const v = read(); if (v >= min && v <= max) put(v, num); });
+  num.addEventListener('change', () => { put(read(), null); show(); });
+  num.addEventListener('keydown', ev => { const s = {ArrowUp: 1, ArrowDown: -1}[ev.key]; if (s) { ev.preventDefault(); put(get() + s * step, null); } });
+  const e = el('div', {className: 'ctl'}, el('div', {className: 'top'}, el('label', {htmlFor: id, textContent: label}),
+    el('span', {className: 'val'}, num, el('i', {textContent: unit}))), rng, el('p', {className: 'help', id: id + 'h', textContent: help}));
+  e.show = show; show();
+  return e;
+}
+function chooser(label, map, help, get, set) {
+  const id = 'c' + ++uid, s = el('select', {id, 'aria-describedby': id + 'h'}, ...Object.entries(map).map(([v, t]) => el('option', {value: v, textContent: t})));
+  s.addEventListener('change', () => set(s.value));
+  const e = el('div', {className: 'ctl'}, el('label', {htmlFor: id, textContent: label}), s, el('p', {className: 'help', id: id + 'h', textContent: help}));
+  e.show = () => { s.value = get(); }; e.show();
+  return e;
+}
+function setValue(k, v) {
+  S[k] = v;
+  if (k === 'lo' && S.hi < v + 3) S.hi = v + 3;
+  if (k === 'hi' && S.lo > v - 3) S.lo = v - 3;
+  if (k === 'lo' || k === 'hi') refreshControls();
+  if (!DISPLAY_ONLY.has(k) && presetNow >= 0) markOwn();
+  if (k === 'range' || k === 'len' || k === 'depth') layout();
+  visibility();
+  touch(!DISPLAY_ONLY.has(k));
+}
+/* keep the hint of the example: the reader is asked to play with it */
+function markOwn() { [...$('presets').children].forEach(b => b.setAttribute('aria-pressed', false)); }
+const rowsOf = {};
+function buildControls() {
+  const box = $('controls'), wide = matchMedia('(min-width: 821px)').matches;
+  GROUPS.forEach(([title, list], gi) => {
+    const body = el('div');
+    for (const c of list) {
+      const k = c[0];
+      const e = typeof c[2] === 'object' ? chooser(c[1], c[2], c[3], () => S[k], v => setValue(k, v))
+        : slider(c[1], c[2], c[3], c[4], E.NUM[k].slice(1), () => S[k], v => setValue(k, v), c[5]);
+      rowsOf[k] = e; refreshers.push(e); body.append(e);
+    }
+    if (title === 'Objects') body.append(el('p', {className: 'note', textContent: 'Add something, then drag it in the view from above.'}), el('div', {className: 'chips', id: 'objadd'}),
+      el('p', {className: 'sub', textContent: 'In the scene'}), el('div', {className: 'chips', id: 'objlist'}), el('div', {id: 'objedit'}));
+    const d = el('details', {className: 'group'}, el('summary', {textContent: title}), body);
+    if (gi === 0 || (wide && gi === 1)) d.open = true;
+    box.append(d);
+  });
+  for (const t of E.OBJ_TYPES) $('objadd').append(el('button', {type: 'button', textContent: TYPE_NAME[t], onclick: () => addObject(t)}));
+}
+function visibility() {
+  rowsOf.shapeH.hidden = S.shape === 'flat';
+  rowsOf.shapeY.hidden = S.shape === 'flat' || S.shape === 'slope';
+  rowsOf.ripL.hidden = rowsOf.ripA.hidden = S.ripH === 0;
+  $('gSlant').setAttribute('aria-pressed', S.geom === 'slant');
+  $('gGround').setAttribute('aria-pressed', S.geom === 'ground');
+}
+function refreshControls() { refreshers.forEach(e => e.show()); visibility(); }
+
+/* objects panel */
+let objShow = [];
+function addObject(t) {
+  if (S.objs.length >= E.MAX_OBJ) return;
+  const side = S.objs.length % 2 ? -1 : 1, i = S.objs.length;
+  S.objs.push(O(t, S.len * (0.25 + 0.5 * ((i * 0.381) % 1)), side * S.range * (0.35 + 0.3 * ((i * 0.618) % 1))));
+  sel = S.objs.length - 1; markOwn(); refreshObjects(); touch(true);
+}
+function removeObject(i) { S.objs.splice(i, 1); sel = Math.min(sel, S.objs.length - 1); markOwn(); refreshObjects(); touch(true); }
+function objName(i) {
+  const t = S.objs[i].type, same = S.objs.filter(o => o.type === t).length, n = S.objs.slice(0, i + 1).filter(o => o.type === t).length;
+  return TYPE_NAME[t] + (same > 1 ? ' ' + n : '');
+}
+function refreshObjects() {
+  $('objlist').replaceChildren(...S.objs.map((o, i) => el('button', {type: 'button', textContent: objName(i), 'aria-pressed': i === sel, onclick: () => { sel = i; refreshObjects(); drawMap(); drawCross(); drawSonar(); }})));
+  if (!S.objs.length) $('objlist').append(el('p', {className: 'note', textContent: 'Nothing but the bare bottom.'}));
+  [...$('objadd').children].forEach(b => { b.disabled = S.objs.length >= E.MAX_OBJ; });
+  const box = $('objedit'), o = S.objs[sel];
+  objShow = []; box.replaceChildren(); box.hidden = !o;
+  if (!o) return;
+  const lim = E.OBJ_DEF[o.type], limits = {y: [-S.range, S.range], x: [0, S.len], size: [lim[2], lim[3]], thick: [0.02, 3], lift: [0, Math.min(20, S.depth - 1)], yaw: [0, 180]};
+  const set = k => v => { o[k] = v; markOwn(); touch(true); shadowText(); };
+  if (o.type === 'patch') { const e = chooser('Kind of bottom', {mud: 'Mud', sand: 'Sand', gravel: 'Gravel', rock: 'Rock'}, 'What the patch is made of.', () => o.mat, set('mat')); box.append(e); }
+  for (const k in OBJ_CTL) {
+    if (o.type === 'patch' && (k === 'lift' || k === 'yaw' || k === 'thick')) continue;
+    if (k === 'thick' && !E.OBJ_DEF[o.type][1]) continue;
+    if (k === 'yaw' && o.type === 'sphere') continue;
+    const [label, unit, step, help] = OBJ_CTL[k], e = slider(label, unit, step, help, limits[k], () => o[k], set(k));
+    objShow.push(e); box.append(e);
+  }
+  if (o.type !== 'patch') box.append(el('p', {className: 'note', id: 'shadowText'}));
+  box.append(el('div', {className: 'chips'}, el('button', {type: 'button', textContent: 'Remove', onclick: () => removeObject(sel)})));
+  shadowText();
+}
+function shadowText() {
+  const t = $('shadowText'), o = S.objs[sel];
+  if (!t || !o) return;
+  const s = E.objectShadow(S, o, o.x);
+  t.textContent = !s ? 'No sound reaches it at this place.' : s.to > S.range * 1.5 ? `Its shadow runs far out of the picture.`
+    : `Shadow: from the top of the object at ${fix(s.top, 1)} m to ${fix(s.to, 1)} m slant range. Depth ${fix(S.depth, 1)} m × ${fix(s.to - s.top, 1)} / ${fix(s.to, 1)} = ${metres(s.height)} above the bottom.`;
+}
+
+/* ---- summary and warnings --------------------------------------------------------- */
+function summary() {
+  const d = E.derive(S), out = [];
+  const say = (kind, head, text, label, fn) => out.push({kind, head, text, label, fn});
+  const need = d.c / (2 * S.range), rate = Math.floor(need * 0.95 * 2) / 2 || E.NUM.prf[1];
+  const reach = d.reach(S.bed, 3, Math.max(4 * S.range, 200)), nearStrip = d.footprint(S.depth * 1.2);
+  if (d.ru < S.range) say('bad', 'Pinging too fast for this range', `The next ping leaves after ${fix(1 / S.prf, 3)} s. Sound needs ${fix(2 * S.range / d.c, 3)} s to the edge of the picture and back, so beyond ${metres(d.ru)} the picture starts over.`, `Use ${rate} pings per second`, () => setValue('prf', rate));
+  else if (d.ghosts) {
+    const r2 = Math.max(E.NUM.prf[1], Math.floor(d.c / (2 * Math.min(d.rCalc, 2 * d.ru)) * 2) / 2);
+    say('warn', 'Ghost echoes', `Echoes from beyond ${metres(d.ru)} are still audible when the next ping leaves. They land in the picture at the wrong place.`, r2 < S.prf ? `Use ${r2} pings per second` : null, () => setValue('prf', r2));
+  }
+  if (d.step > nearStrip) say(d.step > 2 * nearStrip ? 'bad' : 'warn', 'Gaps along the track', `The boat moves ${metres(d.step)} between pings, but near the track one ping sees a strip of only ${metres(nearStrip)}. Small things can be missed.`,
+    'Slow down', () => setValue('v', E.clamp(Math.floor(nearStrip * S.prf * 10) / 10, E.NUM.v[1], S.v)));
+  if (S.range <= S.depth) say('bad', 'Range shorter than the water is deep', 'No echo can come back from the bottom in time.', `Use a range of ${Math.ceil(S.depth * 3)} m`, () => setValue('range', Math.ceil(S.depth * 3)));
+  else {
+    const outer = Math.asin(Math.min(1, S.depth / S.range)) / Math.PI * 180, inner = S.tilt + S.vb / 2;
+    if (reach < S.range * 0.95) {
+      const steep = S.tilt - S.vb / 2 > outer + 8;
+      say('warn', reach > S.depth ? `Only noise beyond about ${fix(reach, 0)} m` : 'The bottom is lost in noise', steep ? 'The beam points too steeply to light the outer part of the picture.' : 'Out there the bottom echo is weaker than the noise. A lower frequency, a longer pulse or a harder bottom would help.',
+        steep ? 'Set the tilt to 35 degrees' : null, () => setValue('tilt', 35));
+    } else if (S.tilt - S.vb / 2 > outer + 12) say('warn', 'The beam looks too steeply down', 'The outer part of the picture is lit only by the weak edge of the beam.', 'Set the tilt to 35 degrees', () => setValue('tilt', 35));
+    if (inner < 55) say('warn', 'Weak near the track', `The beam ends ${fix(inner, 0)} degrees below the horizontal, so the bottom close to the track is dim.`);
+    if (S.range > 14 * S.depth) say('warn', 'Very flat view', 'At the edge the sound only grazes the bottom. Shadows get extremely long there; a range of about ten times the depth is a common limit.');
+  }
+  if (!out.length) say('ok', 'Yes', 'Every echo is back before the next ping, the pings overlap, and the bottom stands clear of the noise across the whole picture.');
+  const text = JSON.stringify(out);                                 // a screen reader should hear changes only
+  if (text !== summary.last) $('warnings').replaceChildren(...out.map(m => {
+    const e = el('div', {className: 'msg ' + m.kind}, el('b', {textContent: m.head}), el('span', {textContent: m.text}));
+    if (m.label) e.append(el('br'), el('button', {type: 'button', textContent: m.label, onclick: () => { m.fn(); refreshControls(); }}));
+    return e;
+  }));
+  summary.last = text;
+  const F = [
+    ['Speed of sound', fix(d.c, 0) + ' m/s'], ['Wavelength', metres(d.lambda)],
+    ['Beam along the track', fix(d.lambda / S.ap * 180 / Math.PI * 0.886, 2) + '°'], ['Pulse', fix(d.tau * 1e6, 0) + ' µs'],
+    ['Detail across the track', metres(d.delta)], [`Detail along it, at ${fix(S.range / 2, 0)} m`, metres(d.footprint(S.range / 2))],
+    [`Detail along it, at ${fix(S.range, 0)} m`, metres(d.footprint(S.range))], ['Boat moves per ping', metres(d.step)],
+    ['Pings in the picture', String(d.nPings)], ['Longest range at this rate', metres(d.ru)],
+    ['Absorption', fix(d.alpha * 1000, d.alpha < 0.01 ? 1 : 0) + ' dB/km'], ['Bottom visible to', reach >= Math.max(4 * S.range, 200) * 0.97 ? 'over ' + metres(reach) : metres(reach)],
+  ];
+  $('facts').replaceChildren(...F.map(([a, b]) => el('div', {}, el('dt', {textContent: a}), el('dd', {textContent: b}))));
+}
+
+/* ---- drawing ------------------------------------------------------------------------ */
+let col = {};
+function readColours() {
+  const s = getComputedStyle(document.documentElement);
+  for (const k of ['ink', 'muted', 'line', 'accent', 'port', 'stbd', 'water', 'bed', 'bed-ink', 'obj', 'panel', 'soft', 'page']) col[k] = s.getPropertyValue('--' + k).trim();
+}
+const dpr = () => Math.min(window.devicePixelRatio || 1, 2.5);
+const plot = {sonar: null, map: null, cross: null};
+const small = () => matchMedia('(max-width: 820px)').matches;
+function size(c, w, h) {
+  const k = dpr();
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  c.style.height = h + 'px';
+  const g = c.getContext('2d');
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = '12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  return g;
+}
+function frame(c, limit) {
+  const w = c.clientWidth || c.parentElement.clientWidth - 24, L = 34, B = 34, W = Math.max(60, w - L - 4);
+  const h = E.clamp(W * S.len / (2 * S.range), 0.45 * W, Math.max(0.45 * W, Math.min(1.15 * W, limit)));
+  return {w, h: h + B + 6, L, T: 6, W, H: h, B};
+}
+function layout() {
+  const lim = small() ? Math.max(180, innerHeight * 0.42) : Math.max(320, innerHeight - 270);
+  plot.lim = lim;
+}
+function niceStep(span, n) {
+  const s = span / n, p = 10 ** Math.floor(Math.log10(s)), m = s / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+function axes(g, f, xLabel) {
+  g.fillStyle = col.muted; g.strokeStyle = col.line; g.lineWidth = 1; g.textAlign = 'center'; g.textBaseline = 'top';
+  const st = niceStep(S.range, 3);
+  for (let v = 0; v <= S.range * 1.001; v += st) for (const s of v ? [-1, 1] : [1]) {
+    const x = f.L + f.W / 2 * (1 + s * v / S.range);
+    g.beginPath(); g.moveTo(x, f.T + f.H); g.lineTo(x, f.T + f.H + 4); g.stroke();
+    g.fillText(fix(v, st < 1 ? 1 : 0), Math.min(x, f.w - 10), f.T + f.H + 5);
+  }
+  g.fillText(xLabel, f.L + f.W / 2, f.T + f.H + 19);
+  g.fillStyle = col.port; g.textAlign = 'left'; g.fillText('Port', f.L, f.T + f.H + 19);
+  g.fillStyle = col.stbd; g.textAlign = 'right'; g.fillText('Starboard', f.L + f.W, f.T + f.H + 19);
+  g.fillStyle = col.muted; g.textBaseline = 'middle';
+  const sy = niceStep(S.len, 4);
+  for (let v = 0; v <= S.len * 1.001; v += sy) {
+    const y = f.T + f.H * (1 - v / S.len);
+    g.beginPath(); g.moveTo(f.L - 4, y); g.lineTo(f.L, y); g.stroke();
+    g.fillText(fix(v, 0), f.L - 6, E.clamp(y, f.T + 6, f.T + f.H - 4));
+  }
+}
+
+/* sonar picture */
+const PAL = {
+  copper: v => { const t = v ** 0.92; return [Math.min(1, t * 1.28 + 0.012), Math.min(1, t * 0.83 + 0.008) * (0.82 + 0.18 * t), Math.min(1, t * 0.60 + 0.012) * (0.55 + 0.45 * t * t)]; },
+  grey: v => [v, v, v], inverse: v => [1 - v, 1 - v, 1 - v],
+};
+let imgCanvas = document.createElement('canvas');
+function gainTable(P) {
+  const {d, p} = P, n = d.nb, t = new Float32Array(n), sand = E.BEDS.sand.mu * 0.25;   // ordinary sand at 30 degrees grazing
+  const base = E.undb(E.SOURCE_LEVEL) * d.theta2 * d.delta * sand;
+  /* the gain starts again with every ping, also inside a picture that is longer than one ping */
+  const mid = 1.6 * p.depth, bright = r => d.flat(Math.max(r, p.depth * 1.12), 'sand');
+  for (let i = 0; i < n; i++) {
+    const r = (i + 0.5) * d.bin % d.ru;
+    if (S.gain === 'tvg') t[i] = r ** 3 * E.undb(2 * d.alpha * r) / base;
+    else if (S.gain === 'raw') t[i] = mid ** 3 * E.undb(2 * d.alpha * mid) / base;
+    else t[i] = 1 / (bright(r) + 0.25 * d.noiseLin);
+  }
+  return t;
+}
+function drawSonar() {
+  const c = $('sonar'), f = plot.sonar = frame(c, plot.lim), g = size(c, f.w, f.h);
+  g.fillStyle = '#0b0a09'; g.fillRect(f.L, f.T, f.W, f.H);
+  if (lastPicture) {
+    paint(lastPicture, Math.round(f.W * dpr()), Math.round(f.H * dpr()));
+    g.imageSmoothingEnabled = false;
+    /* the picture may be older than the settings for a moment: keep its own scale */
+    const kx = lastPicture.p.range / S.range, ky = lastPicture.p.len / S.len;
+    g.save(); g.beginPath(); g.rect(f.L, f.T, f.W, f.H); g.clip();
+    g.drawImage(imgCanvas, f.L + f.W / 2 * (1 - kx), f.T + f.H * (1 - ky), f.W * kx, f.H * ky);
+    g.restore();
+  }
+  axes(g, f, S.geom === 'slant' ? 'slant range, m' : 'ground range, m');
+  overlaySonar(g, f);
+}
+function paint(P, W, H) {
+  const {data, d, p} = P, nb = d.nb, rows = d.nRows, h = Math.min(H, rows), gain = gainTable(P), half = W / 2;
+  imgCanvas.width = W; imgCanvas.height = h;
+  const g = imgCanvas.getContext('2d'), im = g.createImageData(W, h), px = new Uint32Array(im.data.buffer);
+  const lut = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { const [r, gg, b] = PAL[S.pal](i / 255); lut[i] = 255 << 24 | Math.round(b * 255) << 16 | Math.round(gg * 255) << 8 | Math.round(r * 255); }
+  /* which range bins belong to which column */
+  const c0 = new Int32Array(W), c1 = new Int32Array(W), sideOf = new Uint8Array(W);
+  for (let x = 0; x < W; x++) {
+    const s = x + 0.5 >= half ? 1 : 0, a = Math.abs(s ? x - half : half - x - 1) / half * p.range, b = a + p.range / half;
+    let r0 = a, r1 = b;
+    if (S.geom === 'ground') { r0 = Math.hypot(a, p.depth); r1 = Math.hypot(b, p.depth); }
+    sideOf[x] = s; c0[x] = Math.floor(r0 / d.bin + 1e-6); c1[x] = Math.max(c0[x] + 1, Math.floor(r1 / d.bin + 1e-6));
+  }
+  const k = 10 / Math.LN10 * S.con, span = 255 / (S.hi - S.lo), sum = new Float32Array(2 * nb);
+  for (let y = 0; y < h; y++) {
+    const r0 = Math.floor(y * rows / h), r1 = Math.max(r0 + 1, Math.floor((y + 1) * rows / h));
+    let src = data, base = r0 * 2 * nb;
+    if (r1 - r0 > 1) {
+      sum.fill(0);
+      for (let r = r0; r < r1; r++) { const o = r * 2 * nb; for (let i = 0; i < 2 * nb; i++) sum[i] += data[o + i] / (r1 - r0); }
+      src = sum; base = 0;
+    }
+    const out = (h - 1 - y) * W;
+    for (let x = 0; x < W; x++) {
+      if (c0[x] >= nb) { px[out + x] = lut[0]; continue; }
+      const o = base + sideOf[x] * nb;
+      let v = 0, m = 0;
+      for (let i = c0[x]; i < c1[x] && i < nb; i++, m++) v += src[o + i] * gain[i];
+      const L = k * Math.log(v / m + 1e-9) + S.bri;
+      const q = (L - S.lo) * span;
+      px[out + x] = lut[q < 0 ? 0 : q > 255 ? 255 : q | 0];
+    }
+  }
+  g.putImageData(im, 0, 0);
+}
+/* picture x for a slant range, and back */
+const toScale = r => S.geom === 'slant' ? r : E.groundRange(r, S.depth);
+const fromScale = v => S.geom === 'slant' ? v : Math.hypot(v, S.depth);
+function overlaySonar(g, f) {
+  const X = (side, r) => f.L + f.W / 2 * (1 + side * toScale(r) / S.range), Y = x => f.T + f.H * (1 - x / S.len);
+  g.save(); g.beginPath(); g.rect(f.L, f.T, f.W, f.H); g.clip();
+  if (cursor && cursor.r !== null) {
+    const x = X(cursor.side, cursor.r), y = Y(cursor.x);
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(f.L, y); g.lineTo(x - 7, y); g.moveTo(x + 7, y); g.lineTo(f.L + f.W, y);
+    g.moveTo(x, f.T); g.lineTo(x, y - 7); g.moveTo(x, y + 7); g.lineTo(x, f.T + f.H); g.stroke();
+  }
+  if (ruler) {
+    const y = Y(ruler.x), a = X(ruler.side, ruler.r1), b = X(ruler.side, ruler.r2);
+    for (const [w, c] of [[4, 'rgba(0,0,0,.7)'], [2, '#7fe3f5']]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(a, y); g.lineTo(b, y); g.moveTo(a, y - 6); g.lineTo(a, y + 6); g.moveTo(b, y - 6); g.lineTo(b, y + 6); g.stroke();
+    }
+    const t = metres(rulerHeight()) + ' high', w = g.measureText(t).width + 12, tx = E.clamp((a + b) / 2 - w / 2, f.L + 2, f.L + f.W - w - 2), ty = y > f.T + 40 ? y - 30 : y + 10;
+    g.fillStyle = 'rgba(8,24,30,.88)'; g.fillRect(tx, ty, w, 20); g.fillStyle = '#bdf1fb'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(t, tx + 6, ty + 10);
+  }
+  g.restore();
+}
+const rulerHeight = () => E.heightFromShadow(S.depth, Math.min(ruler.r1, ruler.r2), Math.max(ruler.r1, ruler.r2, 1e-6));
+
+/* view from above */
+const BED_FILL = {mud: '#6f6b62', sand: '#c8b080', gravel: '#9d9688', rock: '#87817c'};
+function drawMap() {
+  const c = $('map'), f = plot.map = frame(c, plot.lim * (small() ? 1 : 0.66)), g = size(c, f.w, f.h);
+  const X = y => f.L + f.W / 2 * (1 + y / S.range), Y = x => f.T + f.H * (1 - x / S.len), kx = f.W / 2 / S.range, ky = f.H / S.len;
+  g.save(); g.beginPath(); g.rect(f.L, f.T, f.W, f.H); g.clip();
+  g.fillStyle = BED_FILL[S.bed]; g.fillRect(f.L, f.T, f.W, f.H);
+  if (S.ripH > 0) {
+    g.strokeStyle = 'rgba(60,45,20,.35)'; g.lineWidth = 1;
+    const a = S.ripA * Math.PI / 180, R = Math.hypot(S.len, 2 * S.range), st = Math.max(S.ripL, 5 / kx), cx = S.len / 2;
+    g.beginPath();
+    for (let u = -R; u < R; u += st) {                               // crest direction (cos a, -sin a) in (x, y)
+      const px = cx + u * Math.sin(a), py = u * Math.cos(a);
+      g.moveTo(X(py + R * Math.sin(a)), Y(px - R * Math.cos(a))); g.lineTo(X(py - R * Math.sin(a)), Y(px + R * Math.cos(a)));
+    }
+    g.stroke();
+  }
+  S.objs.forEach((o, i) => { if (o.type === 'patch') {
+    g.fillStyle = BED_FILL[o.mat]; g.beginPath(); g.ellipse(X(o.y), Y(o.x), o.size / 2 * kx, o.size / 2 * ky, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(30,25,15,.45)'; g.lineWidth = 1; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]);
+  } });
+  if (S.shape === 'mound') {
+    for (const [q, a] of [[1.6, .10], [1.1, .12], [0.65, .16]]) {
+      const w = q * 2.4 * Math.min(S.shapeH, 0.8 * S.depth);
+      g.fillStyle = `rgba(255,250,230,${a * 1.6})`; g.beginPath(); g.ellipse(X(S.shapeY), Y(S.len / 2), w * kx, w * ky, 0, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(60,45,20,.35)'; g.stroke();
+    }
+  } else if (S.shape === 'trench') {
+    const b = 0.12 * S.len * 0.4, k = 2 * Math.PI / Math.max(S.len, 40);
+    for (const [q, a] of [[1.4, .16], [0.7, .22]]) {
+      g.strokeStyle = `rgba(30,25,15,${a})`; g.lineWidth = 2 * q * 1.5 * S.shapeH * kx; g.beginPath();
+      for (let x = -5; x <= S.len + 5; x += S.len / 40) g.lineTo(X(S.shapeY + b * Math.sin(k * x)), Y(x));
+      g.stroke();
+    }
+  } else if (S.shape === 'slope') {
+    const q = g.createLinearGradient(f.L, 0, f.L + f.W, 0); q.addColorStop(0, 'rgba(255,250,230,.30)'); q.addColorStop(1, 'rgba(30,25,15,.35)');
+    g.fillStyle = q; g.fillRect(f.L, f.T, f.W, f.H);
+  }
+  /* track */
+  g.strokeStyle = 'rgba(20,30,36,.65)'; g.lineWidth = 1.5; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(X(0), f.T); g.lineTo(X(0), f.T + f.H); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#14232b'; g.beginPath(); g.moveTo(X(0), f.T + 5); g.lineTo(X(0) + 6, f.T + 24); g.lineTo(X(0) - 6, f.T + 24); g.fill();
+  /* solids: outline seen from above */
+  S.objs.forEach((o, i) => {
+    if (o.type === 'patch') return;
+    for (const q of E.buildPrims(S, [o])) {
+      g.fillStyle = g.strokeStyle = '#1a2830';
+      if (q.k === 2) { g.lineCap = 'round'; g.lineWidth = Math.max(1.6, 2 * q.r * kx); g.beginPath(); g.moveTo(X(q.a[1]), Y(q.a[0])); g.lineTo(X(q.b[1]), Y(q.b[0])); g.stroke(); g.lineCap = 'butt'; }
+      else if (q.k === 0) { g.beginPath(); g.ellipse(X(q.c[1]), Y(q.c[0]), Math.max(2, q.R * kx), Math.max(2, q.R * ky), 0, 0, 7); g.fill(); }
+      else {
+        g.beginPath();
+        for (const [a, b] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) { const u = a * q.h[0], w = b * q.h[1]; g.lineTo(X(q.c[1] + u * q.sy + w * q.cy), Y(q.c[0] + u * q.cy - w * q.sy)); }
+        g.closePath(); g.fill();
+      }
+    }
+  });
+  const o = S.objs[sel];
+  if (o) {
+    const r = Math.max(9, o.size / 2 * kx + 5);
+    for (const [w, cc] of [[4, 'rgba(255,255,255,.85)'], [2, '#0c6478']]) { g.strokeStyle = cc; g.lineWidth = w; g.beginPath(); g.ellipse(X(o.y), Y(o.x), r, Math.max(9, o.size / 2 * ky + 5), 0, 0, 7); g.stroke(); }
+  }
+  if (cursor) {
+    g.strokeStyle = 'rgba(12,30,40,.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(f.L, Y(cursor.x)); g.lineTo(f.L + f.W, Y(cursor.x)); g.stroke();
+    if (cursor.y !== null) { const x = X(cursor.side * cursor.y), y = Y(cursor.x); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill(); g.fillStyle = '#c2410c'; g.beginPath(); g.arc(x, y, 3.8, 0, 7); g.fill(); }
+  }
+  g.restore();
+  axes(g, f, 'distance from the track, m');
+}
+
+/* side view */
+function drawCross() {
+  const c = $('cross'), w = c.clientWidth || c.parentElement.clientWidth - 24, L = 34, W = Math.max(60, w - L - 4), kx = W / 2 / S.range;
+  const o = S.objs[sel], x = cursor ? cursor.x : o && o.type !== 'patch' ? o.x : S.shape === 'mound' ? S.len / 2 : S.len / 2;
+  const both = [-1, 1].map(s => E.profile(S, x, s, S.range, 240)), zMax = Math.min(2.2 * S.depth, Math.max(S.depth, ...both.map(q => Math.max(...q.z)))) * 1.1 + 0.4;
+  const room = small() ? Math.min(plot.lim, 300) : 210, kz = E.clamp(kx, Math.min(80, room) / zMax, room / zMax), H = zMax * kz, T = 20;
+  const g = size(c, w, T + H + 6), X = y => L + W / 2 + y * kx, Z = z => T + z * kz;
+  $('crossNote').textContent = `at ${fix(x, 1)} m` + (Math.abs(kz / kx - 1) > 0.05 ? `, heights ×${fix(kz / kx, 1)}` : '');
+  g.save(); g.beginPath(); g.rect(L, 0, W, T + H + 6); g.clip();
+  g.fillStyle = col.water; g.fillRect(L, T, W, H);
+  /* beams */
+  const far = 1.5 * S.range + S.depth;
+  [-1, 1].forEach((s, i) => {
+    const ray = dep => [X(s * far * Math.cos(dep)), Z(far * Math.sin(dep))], lo = Math.max(0, S.tilt - S.vb / 2) * Math.PI / 180, hi = Math.min(90, S.tilt + S.vb / 2) * Math.PI / 180;
+    g.globalAlpha = 0.17; g.fillStyle = i ? col.stbd : col.port; g.beginPath(); g.moveTo(X(0), Z(0));
+    for (let k = 0; k <= 12; k++) g.lineTo(...ray(lo + (hi - lo) * k / 12));
+    g.fill(); g.globalAlpha = 0.75; g.strokeStyle = g.fillStyle; g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(X(0), Z(0)); g.lineTo(...ray(S.tilt * Math.PI / 180)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  });
+  /* shadows and objects of this section */
+  S.objs.forEach(q => {
+    if (q.type === 'patch' || Math.abs(q.x - x) > q.size * 0.6 + 0.3) return;
+    const s = E.objectShadow(S, q, x);
+    if (!s) return;
+    g.fillStyle = 'rgba(10,20,26,.45)'; g.beginPath(); g.moveTo(X(s.side * s.yTop), Z(s.zTop));
+    const pr = E.profile(S, x, s.side, Math.min(s.yTo, 2 * S.range), 60);
+    let any = false;
+    for (let i = 59; i >= 0; i--) if (pr.y[i] >= s.yFrom) { g.lineTo(X(s.side * pr.y[i]), Z(pr.z[i])); any = true; }
+    if (any) g.fill();
+  });
+  /* slant range circles */
+  g.strokeStyle = col.muted; g.fillStyle = col.muted; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineWidth = 1;
+  const st = niceStep(S.range, 3);
+  for (let r = st; r <= S.range * 1.001; r += st) {
+    g.globalAlpha = 0.45; g.beginPath(); g.ellipse(X(0), Z(0), r * kx, r * kz, 0, 0, Math.PI); g.stroke(); g.globalAlpha = 1;
+    for (const s of [-1, 1]) g.fillText(fix(r, st < 1 ? 1 : 0), E.clamp(X(s * r), L + 10, L + W - 10), T - 6);
+  }
+  /* bottom */
+  g.fillStyle = col.bed; g.strokeStyle = col['bed-ink']; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(-S.range), T + H + 8);
+  const pts = [];
+  for (let i = 239; i >= 0; i--) pts.push([X(-both[0].y[i]), Z(both[0].z[i])]);
+  for (let i = 0; i < 240; i++) pts.push([X(both[1].y[i]), Z(both[1].z[i])]);
+  pts.forEach(q => g.lineTo(...q)); g.lineTo(X(S.range), T + H + 8); g.fill();
+  g.beginPath(); pts.forEach(q => g.lineTo(...q)); g.stroke();
+  g.fillStyle = g.strokeStyle = col.obj;
+  for (const q of E.buildPrims(S)) {
+    if (q.k === 2) {
+      const d = q.b[0] - q.a[0], t = Math.abs(d) < 1e-6 ? 0.5 : (x - q.a[0]) / d;
+      if (Math.abs(d) < 2 * q.r ? Math.abs(x - q.a[0]) > 2 * q.r : t < 0 || t > 1) continue;
+      const tt = E.clamp(t, 0, 1);
+      if (Math.abs(d) < 0.35 * Math.hypot(d, q.b[1] - q.a[1])) { g.lineWidth = Math.max(2, 2 * q.r * kz); g.beginPath(); g.moveTo(X(q.a[1]), Z(q.a[2])); g.lineTo(X(q.b[1]), Z(q.b[2])); g.stroke(); }
+      else { g.beginPath(); g.ellipse(X(q.a[1] + tt * (q.b[1] - q.a[1])), Z(q.a[2] + tt * (q.b[2] - q.a[2])), Math.max(1.8, q.r * kx), Math.max(1.8, q.r * kz), 0, 0, 7); g.fill(); }
+    } else if (q.k === 0) {
+      const e = q.R * q.R - (x - q.c[0]) ** 2;
+      if (e > 0) { g.beginPath(); g.ellipse(X(q.c[1]), Z(q.c[2]), Math.max(1.8, Math.sqrt(e) * kx), Math.max(1.8, Math.sqrt(e) * kz), 0, 0, 7); g.fill(); }
+    } else {                                                          // cut the box with the plane x
+      let a = Infinity, b = -Infinity; const cs = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([m, n]) => [q.c[0] + m * q.h[0] * q.cy - n * q.h[1] * q.sy, q.c[1] + m * q.h[0] * q.sy + n * q.h[1] * q.cy]);
+      cs.forEach((p, i) => { const r = cs[(i + 1) % 4], d = r[0] - p[0]; if ((p[0] - x) * (r[0] - x) > 0) return; const y = Math.abs(d) < 1e-9 ? p[1] : p[1] + (x - p[0]) / d * (r[1] - p[1]); a = Math.min(a, y); b = Math.max(b, y); });
+      if (b >= a) g.fillRect(X(a), Z(q.c[2] - q.h[2]), Math.max(1.5, (b - a) * kx), 2 * q.h[2] * kz);
+    }
+  }
+  /* sonar and marker */
+  g.strokeStyle = col.accent; g.lineWidth = 1; g.beginPath(); g.moveTo(L, T); g.lineTo(L + W, T); g.stroke();
+  g.fillStyle = col.ink; g.beginPath(); g.ellipse(X(0), T, 9, 4, 0, 0, 7); g.fill();
+  if (cursor && cursor.r !== null) {
+    const s = cursor.side, y = cursor.y;
+    g.strokeStyle = '#c2410c'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(X(0), Z(0), cursor.r * kx, cursor.r * kz, 0, s > 0 ? 0 : Math.PI / 2, s > 0 ? Math.PI / 2 : Math.PI); g.stroke();
+    if (y !== null) { const z = E.depthAt(S, cursor.x, s * y); g.beginPath(); g.moveTo(X(0), Z(0)); g.lineTo(X(s * y), Z(z)); g.stroke(); g.fillStyle = '#c2410c'; g.beginPath(); g.arc(X(s * y), Z(z), 4, 0, 7); g.fill(); }
+  }
+  g.restore();
+  g.fillStyle = col.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
+  const sz = niceStep(zMax, 3);
+  for (let v = 0; v < zMax; v += sz) g.fillText(fix(v, sz < 1 ? 1 : 0), L - 6, Math.min(Z(v), T + H - 2));
+}
+
+/* ---- marker, ruler, dragging --------------------------------------------------------- */
+function setCursor(side, r, x) {
+  cursor = r === null ? null : {side, r, x, y: E.slantToGround(S, x, side, r)};
+  drawSonar(); drawMap(); drawCross(); readout();
+}
+function readout() {
+  const t = $('readout');
+  if (ruler) {
+    const a = Math.min(ruler.r1, ruler.r2), b = Math.max(ruler.r1, ruler.r2);
+    t.textContent = `Shadow from ${fix(a, 1)} to ${fix(b, 1)} m slant range. Height = water depth × shadow / far end = ${fix(S.depth, 1)} × ${fix(b - a, 1)} / ${fix(b, 1)} = ${metres(rulerHeight())}. This holds on a flat bottom.`;
+    return;
+  }
+  if (!cursor) { t.textContent = 'Point at the picture to find the same spot in the other views. Drag sideways from an echo to the end of its shadow to measure a height.'; return; }
+  const {side, r, x, y} = cursor, d = E.derive(S), where = side > 0 ? 'Starboard' : 'Port', s0 = `${where}, ${fix(r, 1)} m slant range, echo after ${fix(2 * r / d.c * 1000, 1)} ms. `;
+  if (r > d.ru) { t.textContent = s0 + 'The next ping has already left: from here on the picture starts over.'; return; }
+  if (y === null) { t.textContent = s0 + 'Still in the water: the sound has not reached the bottom yet.'; return; }
+  for (let i = 0; i < S.objs.length; i++) {
+    const o = S.objs[i];
+    if (o.type === 'patch' || Math.sign(o.y || 1) !== side || Math.abs(o.x - x) > o.size * 0.6 + 0.3) continue;
+    const q = E.objectShadow(S, o, x);
+    if (!q) continue;
+    if (r >= q.first - 0.3 && r < q.from) { t.textContent = s0 + `Echo of: ${objName(i)}.`; return; }
+    if (r >= q.from && r <= q.to) { t.textContent = s0 + `Shadow of: ${objName(i)}. From its top at ${fix(q.top, 1)} m to the end at ${fix(q.to, 1)} m: ${fix(S.depth, 1)} × ${fix(q.to - q.top, 1)} / ${fix(q.to, 1)} = ${metres(q.height)} above the bottom.`; return; }
+  }
+  t.textContent = s0 + `On the bottom ${fix(y, 1)} m from the track.`;
+}
+function sonarPos(ev) {
+  const f = plot.sonar, b = $('sonar').getBoundingClientRect(), u = (ev.clientX - b.left - f.L) / f.W * 2 - 1, v = 1 - (ev.clientY - b.top - f.T) / f.H;
+  if (Math.abs(u) > 1.02 || v < -0.02 || v > 1.02) return null;
+  return {side: u >= 0 ? 1 : -1, r: fromScale(Math.min(1, Math.abs(u)) * S.range), x: E.clamp(v, 0, 1) * S.len};
+}
+function wireSonar() {
+  const c = $('sonar');
+  let start = null;
+  c.addEventListener('pointerdown', ev => { const q = sonarPos(ev); if (!q) return; ruler = null; start = {q, cx: ev.clientX}; if (ev.pointerType === 'mouse') { c.setPointerCapture(ev.pointerId); } setCursor(q.side, q.r, q.x); });
+  c.addEventListener('pointermove', ev => {
+    const q = sonarPos(ev);
+    if (start) {
+      if (!q || (!ruler && Math.abs(ev.clientX - start.cx) < 5)) return;
+      if (q.side === start.q.side) ruler = {side: q.side, x: start.q.x, r1: start.q.r, r2: q.r};
+      setCursor(start.q.side, ruler ? ruler.r2 : q.r, start.q.x);
+    } else if (q) { if (!ruler) setCursor(q.side, q.r, q.x); } else if (!ruler) setCursor(1, null, 0);
+  });
+  const end = () => { start = null; };
+  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+  c.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && !start && !ruler) setCursor(1, null, 0); });
+  c.addEventListener('keydown', ev => {
+    const k = ev.key, big = ev.shiftKey ? 10 : 1;
+    if (!cursor && k.startsWith('Arrow')) { setCursor(1, S.range / 2, S.len / 2); ev.preventDefault(); return; }
+    let {side, r, x} = cursor || {side: 1, r: S.range / 2, x: S.len / 2}, u = side * toScale(r);
+    if (k === 'ArrowLeft') u -= S.range / 200 * big; else if (k === 'ArrowRight') u += S.range / 200 * big;
+    else if (k === 'ArrowUp') x += S.len / 200 * big; else if (k === 'ArrowDown') x -= S.len / 200 * big;
+    else if (k === 'm' || k === 'M') { ruler = ruler ? null : {side, x, r1: r, r2: r, live: true}; setCursor(side, r, x); return; }
+    else if (k === 'Escape') { ruler = null; setCursor(1, null, 0); return; } else return;
+    ev.preventDefault();
+    u = E.clamp(u, -S.range, S.range); x = E.clamp(x, 0, S.len);
+    if (ruler && ruler.live) { x = ruler.x; if (Math.sign(u) !== ruler.side) return; r = fromScale(Math.abs(u)); ruler.r2 = r; setCursor(ruler.side, r, x); return; }
+    setCursor(u >= 0 ? 1 : -1, fromScale(Math.abs(u)), x);
+  });
+}
+function wireMap() {
+  const c = $('map');
+  let drag = null;
+  const pos = ev => { const f = plot.map, b = c.getBoundingClientRect(); return {y: ((ev.clientX - b.left - f.L) / f.W * 2 - 1) * S.range, x: (1 - (ev.clientY - b.top - f.T) / f.H) * S.len}; };
+  const pick = (q, slack) => {
+    const m = 2 * S.range / plot.map.W;                              // metres per pixel
+    let best = -1, bd = Infinity;
+    S.objs.forEach((o, i) => { const d = Math.hypot(o.x - q.x, o.y - q.y), r = Math.max(slack * m, o.size / 2 + 3 * m); const s = d / r + (o.type === 'patch' ? 1 : 0); if (d <= r && s < bd) { bd = s; best = i; } });
+    if (best < 0 && (S.shape === 'mound' || S.shape === 'trench')) {
+      const w = S.shape === 'mound' ? Math.hypot(q.x - S.len / 2, q.y - S.shapeY) / 2.4 : Math.abs(q.y - S.shapeY) / 1.5;
+      if (w < S.shapeH) return 'shape';
+    }
+    return best;
+  };
+  const at = ev => pick(pos(ev), ev.pointerType === 'mouse' ? 10 : 22);
+  /* a finger on an object drags it, a finger anywhere else scrolls the page */
+  c.addEventListener('touchstart', ev => { const t = ev.touches[0]; if (ev.touches.length === 1 && pick(pos(t), 22) !== -1) ev.preventDefault(); }, {passive: false});
+  c.addEventListener('pointerdown', ev => {
+    const i = at(ev), q = pos(ev);
+    if (i === -1) { hover(q); return; }
+    c.setPointerCapture(ev.pointerId);
+    if (i === 'shape') { drag = {i, dy: S.shapeY - q.y}; return; }
+    if (sel !== i) { sel = i; refreshObjects(); }
+    drag = {i, dx: S.objs[i].x - q.x, dy: S.objs[i].y - q.y, moved: false}; cursor = null; drawMap(); drawCross(); drawSonar(); readout();
+  });
+  c.addEventListener('pointermove', ev => {
+    const q = pos(ev);
+    if (!drag) { c.style.cursor = at(ev) === -1 ? 'default' : 'grab'; if (ev.pointerType === 'mouse') hover(q); return; }
+    c.style.cursor = 'grabbing';
+    if (drag.i === 'shape') { S.shapeY = E.clamp(Math.round((q.y + drag.dy) * 2) / 2, -S.range, S.range); rowsOf.shapeY.show(); }
+    else moveTo(S.objs[drag.i], q.x + drag.dx, q.y + drag.dy);
+    markOwn(); touch(true);
+  });
+  const end = () => { drag = null; };
+  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+  c.addEventListener('pointerleave', () => { if (!drag && cursor) setCursor(1, null, 0); });
+  function hover(q) {
+    if (Math.abs(q.y) > S.range || q.x < 0 || q.x > S.len) { if (cursor) setCursor(1, null, 0); return; }
+    const side = q.y >= 0 ? 1 : -1; ruler = null;
+    cursor = {side, x: q.x, y: Math.abs(q.y), r: Math.hypot(q.y, E.depthAt(S, q.x, q.y))};
+    drawSonar(); drawMap(); drawCross(); readout();
+  }
+  c.addEventListener('keydown', ev => {
+    const o = S.objs[sel], s = ev.shiftKey ? 2 : 0.2, d = {ArrowLeft: [0, -s], ArrowRight: [0, s], ArrowUp: [s, 0], ArrowDown: [-s, 0]}[ev.key];
+    if ((ev.key === 'n' || ev.key === 'N') && S.objs.length) { sel = (sel + 1) % S.objs.length; refreshObjects(); drawMap(); drawCross(); return; }
+    if (!o) return;
+    if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); removeObject(sel); return; }
+    if (!d) return;
+    ev.preventDefault(); cursor = null; moveTo(o, o.x + d[0], o.y + d[1]); markOwn(); touch(true);
+  });
+}
+function moveTo(o, x, y) {
+  o.x = E.clamp(Math.round(x * 10) / 10, 0, S.len); o.y = E.clamp(Math.round(y * 10) / 10, -S.range, S.range);
+  objShow.forEach(e => e.show()); shadowText();
+}
+
+/* ---- save, share, start ----------------------------------------------------------------- */
+function flash(b, t) { const old = b.textContent; b.textContent = t; b.disabled = true; setTimeout(() => { b.textContent = old; b.disabled = false; }, 1600); }
+$('btnLink').onclick = async () => {
+  ownHash = toHash(S); try { history.replaceState(null, '', ownHash); } catch (e) { location.hash = ownHash; }
+  const url = location.href.split('#')[0] + ownHash;
+  try { await navigator.clipboard.writeText(url); } catch (e) {
+    const t = el('textarea', {value: url}); document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+  }
+  flash($('btnLink'), 'Copied');
+};
+function pictureCanvas() {
+  const c = $('sonar'), k = dpr(), pad = 14 * k, line = 19 * k, d = E.derive(S), out = document.createElement('canvas');
+  const txt = [`SideEye side-scan simulation: ${fix(S.f, 0)} kHz, array ${metres(S.ap)}, pulse ${S.cyc} cycles, tilt ${S.tilt}°, beam ${S.vb}°`,
+    `${fix(S.v, 1)} m/s, ${fix(S.prf, 1)} pings/s, range ${fix(S.range, 0)} m, depth ${fix(S.depth, 1)} m, ${S.water} water ${S.temp} °C, ${E.BEDS[S.bed].name.toLowerCase()}`];
+  const keepC = cursor; cursor = null; drawSonar();
+  out.width = c.width + 2 * pad; out.height = c.height + 2 * pad + 2.4 * line;
+  const g = out.getContext('2d');
+  g.fillStyle = col.panel; g.fillRect(0, 0, out.width, out.height); g.drawImage(c, pad, pad);
+  g.fillStyle = col.muted; let px = 13 * k; g.textBaseline = 'top';
+  const font = () => { g.font = px + 'px system-ui, "Segoe UI", sans-serif'; };
+  font(); while (px > 6 && Math.max(...txt.map(t => g.measureText(t).width)) > c.width) { px *= 0.95; font(); }
+  txt.forEach((t, i) => g.fillText(t, pad, c.height + pad * 1.6 + i * line));
+  cursor = keepC; drawSonar();
+  return out;
+}
+$('btnPng').onclick = () => pictureCanvas().toBlob(b => {
+  const a = el('a', {href: URL.createObjectURL(b), download: `sideeye_${fix(S.f, 0)}kHz_${fix(S.range, 0)}m.png`});
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}, 'image/png');
+$('btnReset').onclick = () => load(PRESETS[0][2], 0);
+$('showHelp').onchange = ev => $('controls').classList.toggle('nohelp', !ev.target.checked);
+$('gSlant').onclick = () => { ruler = null; setValue('geom', 'slant'); };
+$('gGround').onclick = () => { ruler = null; setValue('geom', 'ground'); };
+
+const root = document.documentElement, darkMedia = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : darkMedia.matches;
+function redraw() { readColours(); $('btnTheme').textContent = isDark() ? 'Light' : 'Dark'; layout(); drawSonar(); drawMap(); drawCross(); }
+$('btnTheme').onclick = () => { root.dataset.theme = isDark() ? 'light' : 'dark'; try { localStorage.setItem('sideeye-theme', root.dataset.theme); } catch (e) { /* private window */ } redraw(); };
+darkMedia.addEventListener('change', redraw);
+[...$('tabs').children].forEach(b => { b.onclick = () => { $('view').dataset.tab = b.dataset.tab; [...$('tabs').children].forEach(q => q.setAttribute('aria-pressed', q === b)); redraw(); }; });
+let lastW = 0;
+addEventListener('resize', () => { if (innerWidth !== lastW || !small()) { lastW = innerWidth; redraw(); } });
+addEventListener('hashchange', () => { if (location.hash !== ownHash) { const p = fromHash(location.hash); if (p) load(p, -1); } });
+
+try { const t = localStorage.getItem('sideeye-theme'); if (t === 'dark' || t === 'light') root.dataset.theme = t; } catch (e) { /* private window */ }
+readColours();
+$('btnTheme').textContent = isDark() ? 'Light' : 'Dark';
+S = E.sanitize(PRESETS[0][2]);
+PRESETS.forEach(([name], i) => $('presets').append(el('button', {type: 'button', textContent: name, 'aria-pressed': false, onclick: () => load(PRESETS[i][2], i)})));
+buildControls(); wireSonar(); wireMap();
+const linked = fromHash(location.hash);
+load(linked || PRESETS[0][2], linked ? -1 : 0);
+})();
+</script>
+</body>
+</html>
