@@ -138,7 +138,7 @@ details.group > div { padding: 0 14px 12px; }
   #tabs { display: flex; padding: 7px 8px 0; } #tabs button { flex: 1; padding: 3px 4px; }
   .play { border: 0; margin: 0; padding: 4px 10px; background: none; } .play button { min-width: 62px; }
   .view, .view[data-big] { display: block; height: auto; } .view .panel { border: 0; border-radius: 0; background: none; }
-  .fig { padding: 2px 8px 4px; } .fig .hold { height: min(46vh, 96vw); flex: none; } .fig .cap h2, .big { display: none; } .fig .cap { min-height: 30px; }
+  .fig { padding: 2px 8px 4px; } .fig .hold { height: min(40vh, 96vw); flex: none; } .fig .cap h2, .big { display: none; } .fig .cap { min-height: 30px; }
   .fig .cap .right { margin-left: 0; }
   .view[data-tab=sonar] .fig:not(#f-sonar), .view[data-tab=three] .fig:not(#f-three), .view[data-tab=map] .fig:not(#f-map), .view[data-tab=cross] .fig:not(#f-cross) { display: none; }
   #readout { font-size: 12.5px; min-height: 2.7em; margin-top: 2px; }
@@ -606,11 +606,11 @@ const ENV_DEF = {
 function setUp(kind, shape, extra) {
   const k = KIND_DEF[kind], e = ENV_DEF[shape] || {}, o = Object.assign({}, k, e, {kind, shape}), H = o.depth;
   if (kind === 'side') { o.range = shape === 'basin' ? 200 : Math.max(30, 3 * H); if (shape === 'basin') Object.assign(o, {f: 200, prf: 3, len: 300, cyc: 40}); }
-  if (kind === 'single' || kind === 'multi' || kind === 'swing') o.range = Math.ceil(Math.max(shape === 'river' ? 1.6 : 1.5, kind === 'multi' ? 2.6 : kind === 'swing' ? 2 : 1.5) * (H + (shape === 'trench' || shape === 'scour' ? o.shapeH : 0)));
-  if (shape === 'basin' && kind !== 'side') Object.assign(o, {f: kind === 'single' ? 38 : 100, prf: 2, v: 3, len: 300}, kind === 'single' ? {bw: 7} : {});
+  if (kind === 'single' && shape === 'slope') o.shapeA = 90;
+  if (kind === 'single' || kind === 'multi' || kind === 'swing') o.range = Math.ceil(Math.max(shape === 'river' ? 1.6 : 1.5, kind === 'multi' ? 2.6 : kind === 'swing' ? 2 : 1.5) * deepest(o));
+  if (shape === 'basin' && kind !== 'side') Object.assign(o, {f: kind === 'single' ? 38 : 100, prf: 2, v: 3, len: 300}, kind === 'single' ? {bw: 7} : kind === 'swing' ? {prf: 4, swT: 10, v: 1.5} : {});
   if (kind === 'forward') { if (shape !== 'basin') o.depth = Math.min(H, 6); o.range = shape === 'basin' ? 200 : 20; if (shape === 'harbour') o.shapeY = 8; }
   if (kind === 'single' && ['mound', 'trench', 'scour'].includes(shape)) o.shapeY = 0;
-  if (kind === 'single' && shape === 'slope') o.shapeA = 90;
   if (kind !== 'single' && ['mound', 'trench', 'scour'].includes(shape)) o.shapeY = kind === 'forward' ? 2 : kind === 'side' ? 15 : 5;
   if (shape === 'harbour' && kind !== 'side' && kind !== 'forward') o.shapeY = -o.shapeY;
   return Object.assign(o, extra);
@@ -622,7 +622,7 @@ function halfWidth(p) {
   const H = deepest(p), a = p.kind === 'multi' ? p.swath / 2 : p.kind === 'swing' ? p.swA + p.bw / 2 : Math.abs(p.ma) + p.bw;
   return Math.max(p.kind === 'single' ? 0.16 * p.len : 4, Math.min(p.range, H * Math.tan(Math.min(a, 80) * RAD) * 1.12 + 1));
 }
-const deepest = p => p.depth + (p.shape === 'trench' || p.shape === 'scour' ? p.shapeH : p.shape === 'slope' ? 0.3 * p.shapeH : 0);
+const deepest = p => p.depth + (p.shape === 'trench' || p.shape === 'scour' ? p.shapeH : p.shape === 'slope' ? p.shapeH / 25 * (Math.abs(Math.cos(p.shapeA * RAD)) * p.depth * (p.kind === 'single' ? 0.2 : 0.9) + Math.abs(Math.sin(p.shapeA * RAD)) * p.len / 2) : 0);
 
 /* ---- the seabed ----------------------------------------------------------- */
 
@@ -917,6 +917,7 @@ function buildPrims(p, objs, time) {
   if (!objs && p.shape === 'scour') out.push(pierRod(p, p.len / 2, p.shapeY, pierWidth(p) / 2));
   for (const o of objs || p.objs) {
     if (o.type === 'patch' || o.type === 'fish' || o.type === 'school') continue;
+    if (depthAt(p, o.x, o.y) < 0.2) continue;                               // on land
     if (o.type === 'pier') { out.push(pierRod(p, o.x, o.y, o.size / 2)); continue; }
     const cy = Math.cos(o.yaw * RAD), sy = Math.sin(o.yaw * RAD);
     /* local (u along the object, w across it, up above the bottom) to scene */
@@ -1486,6 +1487,8 @@ function beamEngine(p, quality, store) {
   const elev = new Float64Array(513);
   for (let i = 0; i <= 512; i++) elev[i] = d.beam2(Math.asin(i / 512));
   const wide = p.sector * RAD, bearings = Array.from({length: nBeam}, (_, b) => fwd ? wide * ((b + 0.5) / nBeam - 0.5) : 0);
+  /* the transmitter lights the sector and fades out over some degrees beside it */
+  const lit = phi => { const a = Math.abs(phi) - wide / 2 - 6 * RAD; return a < -10 * RAD ? 1 : 1 / (1 + Math.exp(a / (2 * RAD))); };
   const kx = Math.PI * 0.886 / (p.bx * RAD), reach = 1.05 * p.bx * RAD / 0.886;
 
   /* the bottom on a fixed net, so that pings share the work */
@@ -1512,7 +1515,7 @@ function beamEngine(p, quality, store) {
       if (w > 1e-4) put(b, r0, r1, e * w);
     }
   }
-  const pattern = (dx, dy, dz) => fwd ? elev[Math.max(0, dz) * 512 | 0] : B2(dx * axis[0] + dy * axis[1] + dz * axis[2]);
+  const pattern = (dx, dy, dz) => fwd ? elev[Math.max(0, dz) * 512 | 0] * lit(Math.atan2(dy, dx)) : B2(dx * axis[0] + dy * axis[1] + dz * axis[2]);
 
   function aim(time) {
     const across = p.kind === 'swing' ? swingAngle(p, time) : p.ma, f = p.mf * RAD, a = across * RAD;
@@ -2246,7 +2249,7 @@ const pool = [];
 
 let job = null, jobId = 0, dirty = false, version = 0, nowBusy = false, nowWant = -1, local = null;
 const fullTime = {};
-const PREVIEW = {side: {maxRows: 150, maxBins: 260, minK: 3, maxK: 5}, single: {maxRows: 110, maxBins: 260, rough: 0.6}, swing: {maxRows: 150, maxBins: 260, rough: 0.6}, multi: {maxRows: 36, maxBins: 200}, forward: {maxBins: 240, rough: 0.5}};
+const PREVIEW = {side: {maxRows: 120, maxBins: 220, minK: 3, maxK: 5}, single: {maxRows: 90, maxBins: 240, rough: 0.45}, swing: {maxRows: 130, maxBins: 240, rough: 0.45}, multi: {maxRows: 28, maxBins: 160}, forward: {maxBins: 200, rough: 0.42}};
 function changed() { dirty = true; if (!job || job.full) run(); }
 function run() {
   dirty = false;
@@ -2263,10 +2266,10 @@ function run() {
   });
   if (!pool.length) runHere(job);
 }
-const CHUNK = 12;
+const CHUNK = 6;                                                   // small, so that a new setting never waits long
 function feed(s) {
   if (s.a >= s.b) return;
-  const b = Math.min(s.b, s.a + (S.kind === 'multi' ? 6 : CHUNK));
+  const b = Math.min(s.b, s.a + (S.kind === 'multi' ? 3 : CHUNK));
   s.w.postMessage({id: job.id, a: s.a, b});
   s.a = b;
 }
@@ -2349,6 +2352,7 @@ function switchTo(kind, shape) {
   if (shape === S.shape && kind !== 'side') p.range = Math.max(p.range, Math.ceil(kind === 'forward' ? 3 * p.depth : 1.5 * E.deepest(p) * (kind === 'multi' ? 1.7 : kind === 'swing' ? 1.35 : 1)));
   /* things stay in the scene; what would lie outside the new strip is brought in */
   p.objs = p.objs.map(q => Object.assign(q, {x: E.clamp(q.x, 0, p.len), y: Math.abs(q.y) > w ? Math.sign(q.y) * w * 0.7 : q.y}));
+  for (const q of p.objs) for (let i = 0; i < 12 && E.depthAt(p, q.x, q.y) < 0.3 * p.depth; i++) q.y *= 0.8;     // out of the bank, into the water
   load(p, -2);
 }
 
@@ -3088,8 +3092,9 @@ function drawMulti(g, c) {
     const err = S.look === 'b';
     swathImage(P, R);
     g.drawImage(img2, s.L, s.T, s.W, s.H);
-    if (err) legend(g, s.L + 14, s.T + s.H - 26, 120, ERR.slice().reverse(), '-' + metres(errSpan()), '+' + metres(errSpan()), 'depth error');
-    else legend(g, s.L + 14, s.T + s.H - 26, 120, DEPTH, fix(depthRange[0], 1), fix(depthRange[1], 1) + ' m', 'depth');
+    const lx = w - 128, ly = 24;                                      // the fan leaves its upper corners free
+    if (err) legend(g, lx, ly, 112, ERR.slice().reverse(), '-' + metres(errSpan()), '+' + metres(errSpan()), 'depth error');
+    else legend(g, lx, ly, 112, DEPTH, fix(depthRange[0], 1), fix(depthRange[1], 1) + ' m', 'depth');
   }
   if (S.at < 0.9995) { g.strokeStyle = '#7fe3f5'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(boatX()), s.T); g.lineTo(X(boatX()), s.T + s.H); g.stroke(); }
   if (cursor) { g.save(); g.beginPath(); g.rect(s.L, s.T, s.W, s.H); g.clip(); crosshair(g, s, X(cursor.x), Y(cursor.y)); g.restore(); }
@@ -3279,11 +3284,18 @@ function drawCross() {
   if (S.layers !== 'none') { g.strokeStyle = col.accent; g.setLineDash([2, 4]); for (const z of S.layers === 'step' ? [S.svD, S.svD + S.svT] : []) { g.beginPath(); g.moveTo(L, Z(z)); g.lineTo(L + W, Z(z)); g.stroke(); } g.setLineDash([]); }
   /* bottom, coloured by material */
   const RGB = Object.assign({land: LAND_RGB}, BED_RGB), dark = isDark() ? 0.62 : 1;
+  const U = i => X(a0 + (a1 - a0) * i / N);
+  for (let i = 0; i < N;) {                                         // land is another colour all the way down, a patch lies on top
+    let j = i; const land = ms[i] === 'land';
+    while (j < N && (land ? ms[j] === 'land' : ms[j] !== 'land')) j++;
+    g.fillStyle = css(RGB[land ? 'land' : S.bed].map(v => v * dark)); g.beginPath(); g.moveTo(U(i), h);
+    for (let k = i; k <= j; k++) g.lineTo(U(k), Z(zs[k]));
+    g.lineTo(U(j) + 0.6, h); g.fill(); i = j;
+  }
   for (let i = 0; i < N;) {
     let j = i; while (j < N && ms[j] === ms[i]) j++;
-    g.fillStyle = css(RGB[ms[i]].map(v => v * dark)); g.beginPath(); g.moveTo(X(a0 + (a1 - a0) * i / N), h);
-    for (let k = i; k <= j; k++) g.lineTo(X(a0 + (a1 - a0) * k / N), Z(zs[k]));
-    g.lineTo(X(a0 + (a1 - a0) * j / N) + 0.6, h); g.fill(); i = j;
+    if (ms[i] !== 'land' && ms[i] !== S.bed) { g.fillStyle = css(RGB[ms[i]].map(v => v * dark)); g.beginPath(); for (let k = i; k <= j; k++) g.lineTo(U(k), Z(zs[k])); for (let k = j; k >= i; k--) g.lineTo(U(k), Z(zs[k]) + 7); g.fill(); }
+    i = j;
   }
   g.strokeStyle = col['bed-ink']; g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i <= N; i++) g.lineTo(X(a0 + (a1 - a0) * i / N), Z(zs[i])); g.stroke();
   /* objects cut by the section */
@@ -3465,9 +3477,9 @@ function buildBeam(x) {
   board.put('beam', 'triangles', body, {glass: 1, layer: 4}); board.put('foot', 'lines', foot, {layer: 2});
 }
 function buildHits() {
-  const q = current && current.p.kind === S.kind ? current.hits : [], out = [], tint = [[0.10, 0.80, 0.88, 1], [1, 0.62, 0.18, 1], [1, 0.95, 0.35, 1]];
+  const q = current && current.p.kind === S.kind ? current.hits : [], out = [], tint = [[0.10, 0.80, 0.88, 0.6], [1, 0.62, 0.18, 1], [1, 0.95, 0.35, 1]];
   for (let i = 0; i < q.length; i += 4) out.push(q[i], q[i + 1], q[i + 2] - 0.04, 0, 0, 0, ...tint[q[i + 3]]);
-  board.put('hits', 'points', out, {size: 2.6, layer: 2});
+  board.put('hits', 'points', out, {size: 2, layer: 2, glass: 1});
 }
 function buildSoundings() {
   const P = picture && picture.p.kind === S.kind && picture.snd.length ? picture : null, out = [];
