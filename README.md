@@ -85,10 +85,24 @@ Then come noise, grain and the search for the bottom.
 so the depth comes out too shallow. The same happens when a beam leans over a flat bottom. The page
 draws reported against true depth, and the tests check the calculation against this formula.
 
+**A sonar on a leaning shaft.** The swinging beam can turn about an axis along the boat, or sit on a
+shaft that leans aft by an angle L, at the same angle to it. It then looks straight down in the middle,
+and turning the shaft by t moves the beam
+
+    2 asin(sin(L) sin(t / 2))     off the vertical
+
+along an arc that bends aft. With L = 30 and t = 45 degrees that is 22 degrees; the strip is 0.76 times
+as wide as the water below the sonar is deep, and its edges lie 0.14 times that depth behind the
+middle. This is the start setting of the type, with a smooth motion of 1.5 swings to and fro per
+second. The tests check the direction against a rotation about the shaft.
+
 ### What is simplified
 
 * One way out, one way back: no echoes by way of the surface, no second bottom echo.
-* The boat runs straight and level with the sonar at the surface. No yaw, roll or heave.
+* The boat runs straight and level. No yaw, roll or heave. Depths count from the sonar, which hangs at
+  the surface or, for the swinging beam, a little below it.
+* The swinging sonar turns on the spot and stands still during each ping. A real one on a leaning shaft
+  moves on a small circle, and its beam turns a little between sending and hearing.
 * Bottom strengths are typical values; real bottoms of the same name differ by 5 dB and more. The
   numbers for mud and sand in the roughness model are rounded typical ones. That model is published
   for 10 to 100 kHz, is extrapolated above, and is used here without averaging over large slopes.
@@ -122,6 +136,7 @@ Needs Node (tried with version 22), no packages, no build step: the tests take t
 * bottom echo against the integral of the sonar equation, sphere strength in every sonar type, fish by
   length, arch of a passing fish
 * slope and lean errors against the formula above, multibeam depths on planes
+* leaning shaft: beam direction, place of the soundings and depth error
 * bent rays against circles, and the curl they give a flat bottom
 * the Kirchhoff part of the bottom model against its integral
 * side-scan: shadows, centring, ghosts, texture, and the geometry of the older Python version
