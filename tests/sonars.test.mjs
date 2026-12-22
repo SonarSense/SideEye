@@ -41,11 +41,52 @@ test('a wide beam reads too shallow on a slope, a narrow one does not', () => {
 
 test('swinging beam: error at the end of the sweep follows the same formula, centre rule removes it', () => {
   const run = rule => {
-    const p = setup('swing', 'flat', {bw: 16, bshape: 'cone', swA: 55, swT: 4, prf: 12, v: 0.6, rule}), e = S.makeEngine(p);
+    const p = setup('swing', 'flat', {mount: 'along', swM: 'steady', bw: 16, bshape: 'cone', cyc: 40, f: 500, bmodel: 'phys', swA: 55, swT: 4, prf: 12, v: 0.6, range: 20, rule}), e = S.makeEngine(p);
     return Array.from({length: e.d.nRows / 6 | 0}, (_, k) => { const i = 6 * k, a = Math.abs(S.swingAngle(p, e.xOfRow(i) / p.v)); return [a, e.block(i, i + 1, plain).snd[3], S.slopeRange(10, 16, a, 0) * Math.cos(a * RAD)]; });
   };
   for (const [a, z, want] of run('lead')) near(z, want, 0.12, `${a.toFixed(0)} degrees`);
   for (const [a, z] of run('centre')) near(z, 10, 0.35, `centre, ${a.toFixed(0)} degrees`);
+});
+
+test('leaning shaft: direction of the beam against a rotation about the shaft', () => {
+  /* Rodrigues: turn the vector "down" about the shaft, whose lower end points aft */
+  const turned = (lean, t) => {
+    const k = [-Math.sin(lean * RAD), 0, Math.cos(lean * RAD)], v = [0, 0, 1], c = Math.cos(t * RAD), s = Math.sin(t * RAD), kv = k[2];
+    const x = [v[1] * k[2] - v[2] * k[1], v[2] * k[0] - v[0] * k[2], v[0] * k[1] - v[1] * k[0]];     // v x k: positive turn to starboard
+    return v.map((q, i) => q * c - x[i] * s + k[i] * kv * (1 - c));
+  };
+  for (const shA of [15, 30, 45]) for (const t of [-80, -45, 0, 10, 45, 60]) {
+    const p = S.sanitize({kind: 'swing', mount: 'lean', shA}), got = S.beamAxis(p, t), want = turned(shA, t);
+    const flip = Math.sign(want[1] || 1) === Math.sign(t || 1) ? 1 : -1;                              // starboard is positive by definition here
+    near(got[0], want[0], 1e-12, 'ahead'); near(got[1], flip * want[1], 1e-12, 'sideways'); near(got[2], want[2], 1e-12, 'down');
+    assert.ok(t === 0 || Math.sign(got[1]) === Math.sign(t));
+    near(Math.acos(got[2]) / RAD, 2 * Math.asin(Math.sin(shA * RAD) * Math.sin(Math.abs(t) / 2 * RAD)) / RAD, 1e-5, 'off the vertical');
+  }
+  for (const [swA, off, side, aft] of [[45, 22.1, 0.38, 0.14], [60, 29.0, 0.49, 0.25]]) {
+    const q = S.swingEdge(S.sanitize({kind: 'swing', mount: 'lean', shA: 30, swA}));
+    near(q.off, off, 0.06, 'off'); near(Math.tan(q.side * RAD), side, 0.006, 'side'); near(q.aft, aft, 0.006, 'aft');
+  }
+});
+
+test('leaning shaft: soundings of a narrow beam lie on the arc, a wide beam reads too shallow by the formula', () => {
+  for (const bw of [2, 16]) {
+    const p = setup('swing', 'flat', {depth: 6, range: 10, swA: 60, bw, bshape: 'cone', rule: bw === 2 ? 'centre' : 'lead'}), e = S.makeEngine(p);
+    let far = 0;
+    for (let i = 0; i < 40; i++) {
+      const x = e.xOfRow(i), t = p.swA * Math.sin(Math.PI * x / p.v / p.swT), q = S.beamAxis(p, t), off = Math.acos(q[2]) / RAD, [r, X, Y, Z] = e.block(i, i + 1, plain).snd;
+      far = Math.max(far, off);
+      if (bw === 2) { near(Z, 6, 0.06, 'depth'); near(X, x + 6 * q[0] / q[2], 0.05, 'along'); near(Y, 6 * q[1] / q[2], 0.06, 'across'); }
+      else near(r, S.slopeRange(6, 16, off, 0), 0.06, `range at ${off.toFixed(0)} degrees`);
+    }
+    assert.ok(far > 27, 'the sweep reaches its end');
+  }
+});
+
+test('swinging beam: links made before the leaning shaft existed keep their meaning', () => {
+  const p = S.sanitize({kind: 'swing', swA: 50, swT: 2.5});
+  assert.deepEqual([p.mount, p.swM, p.imm], ['along', 'steady', 0]);
+  near(S.beamAxis(p, 50)[1], Math.sin(50 * RAD), 1e-12);
+  near(S.swingAngle(p, 0.625), 25, 1e-9);
 });
 
 /* ---- strength ---- */
@@ -82,7 +123,7 @@ test('target strength of a sphere is the same in every sonar', () => {
     let best = 0;
     for (let b = 0; b < w.img.length / e.nb; b++) { let s = 0; for (let k = 0; k < e.nb; k++) if (Math.abs((k + 0.5) * e.bin - R + a / 2) < 2 * a) s += w.img[b * e.nb + k] * e.bin; best = Math.max(best, s); }
     let pattern = 1;
-    if (kind === 'swing') pattern = e.d.disc(Math.abs(w.across) * RAD) ** 2;
+    if (kind === 'swing') pattern = e.d.disc(Math.acos(((at[0] - e.xOfRow(i)) * w.axis[0] + at[2] * w.axis[2]) / R)) ** 2;
     if (kind === 'forward') pattern = e.d.beam2(Math.asin(at[2] / R));
     near(db(best / e.d.delta) - (e.d.sl - 40 * Math.log10(R) - 2 * e.d.alpha * R + db(pattern)), db(want), 0.8, kind);
   }

@@ -212,7 +212,8 @@ details.group > div { padding: 0 14px 12px; }
     <p>All sonar types share one calculation: the sound is followed to the bottom and to every object in three dimensions, each patch returns energy by the sonar equation, everything that arrives at the same moment is added up, then come noise, grain and the search for the bottom. The sources of all formulas are listed under Expert.</p>
     <ul>
       <li>One way out, one way back. Echoes by way of the surface, second bottom echoes and echoes between object and bottom are left out.</li>
-      <li>The boat runs straight and level, with the sonar at the surface. No yaw, roll or heave.</li>
+      <li>The boat runs straight and level. No yaw, roll or heave. Depths count from the sonar, which hangs at the surface or, for the swinging beam, a little below it.</li>
+      <li>The swinging sonar turns on the spot and stands still during each ping. A real one on a leaning shaft moves on a small circle, and its beam turns a little between sending and hearing.</li>
       <li>The strength of a real bottom of the same name can differ by 5 dB and more. The roughness model is published for 10 to 100 kHz and extrapolated above. Gravel and rock always use Lambert's law with facets, without frequency dependence.</li>
       <li>Objects are simple solids with a slightly rough surface; large flat steel plates glint more in life. Fish are points with a published strength; their echo towards head and tail follows a rule of thumb.</li>
       <li>Water layers bend the sound on its way down. Rays that turn back up are not followed, and layers do not change with place.</li>
@@ -324,7 +325,7 @@ const NUM = {
   ripH: [0, 0, 0.5], ripL: [1.5, 0.3, 10], ripA: [20, 0, 180],
   con: [1, 0.5, 3], bri: [0, -30, 30], lo: [-28, -90, 0], hi: [16, -20, 40],
   /* beams of the other sonar types, all full widths at half power in degrees */
-  bw: [12, 1, 60], ma: [0, -60, 60], mf: [0, -60, 60], swA: [50, 5, 80], swT: [2, 0.2, 20],
+  bw: [12, 1, 60], ma: [0, -60, 60], mf: [0, -60, 60], swA: [50, 5, 80], swT: [2, 0.2, 20], shA: [30, 5, 60], imm: [0, 0, 5],
   nb: [128, 16, 256], swath: [120, 20, 160], bx: [1.5, 0.3, 8], bt: [1.5, 0.3, 8], sector: [120, 20, 180],
   /* pulse compression, receiver, detection, water layers, motion */
   chT: [1, 0.05, 20], chB: [40, 1, 300], sl: [210, 150, 235], nf: [10, 0, 60], wind: [5, 0, 20],
@@ -337,7 +338,7 @@ const ENUM = {
   water: ['sea', 'fresh'], bed: BED_KEYS,
   shape: ['flat', 'slope', 'mound', 'trench', 'river', 'bend', 'scour', 'dunes', 'harbour', 'reef', 'basin'],
   pulse: ['tone', 'chirp'], bshape: ['disc', 'gauss', 'cone'], bmodel: ['simple', 'phys'],
-  rule: ['lead', 'peak', 'centre', 'fixed'], layers: ['none', 'gradient', 'step'], space: ['angle', 'width'], tsm: ['love', 'foote', 'herring'],
+  rule: ['lead', 'peak', 'centre', 'fixed'], layers: ['none', 'gradient', 'step'], mount: ['along', 'lean'], swM: ['steady', 'smooth'], space: ['angle', 'width'], tsm: ['love', 'foote', 'herring'],
   geom: ['slant', 'ground'], look: ['a', 'b'], gain: ['tvg', 'even', 'raw'], pal: ['copper', 'grey', 'inverse', 'sounder', 'ice'],
 };
 const OBJ_TYPES = ['sphere', 'box', 'pipe', 'tyre', 'rope', 'chain', 'wreck', 'patch', 'fish', 'school', 'pier', 'plants'];
@@ -472,10 +473,31 @@ function pulseShape(kind, x) {
   return s * s / 0.90282;
 }
 
-/* Where the axis of the swinging beam points at time t: to and fro at steady speed. */
+/* How far the motor has turned at time t, degrees from the middle: to and fro at
+   steady speed, or like a pendulum, slowing down before every turn. */
 function swingAngle(p, t) {
+  if (p.swM === 'smooth') return p.swA * Math.sin(Math.PI * t / p.swT);
   const u = (t / p.swT + 0.5) % 2;
   return p.swA * (u < 1 ? 2 * u - 1 : 3 - 2 * u);
+}
+/* Direction of a round beam [ahead, starboard, down] for a turn in degrees.
+   along: it turns about a level axis along the boat. lean: the sonar sits on a shaft
+   whose lower end points aft by p.shA, at the same angle to it, so that it looks
+   straight down in the middle. Turning the shaft then draws an arc on the bottom that
+   bends aft: off the vertical by 2 asin(sin(lean) sin(turn / 2)). */
+function beamAxis(p, turn) {
+  const a = turn * RAD;
+  if (p.kind === 'swing' && p.mount === 'lean') {
+    const s = Math.sin(p.shA * RAD), c = Math.cos(p.shA * RAD);
+    return [-s * c * (1 - Math.cos(a)), s * Math.sin(a), c * c + s * s * Math.cos(a)];
+  }
+  const f = p.kind === 'swing' ? 0 : p.mf * RAD;
+  return [Math.sin(f), Math.cos(f) * Math.sin(a), Math.cos(f) * Math.cos(a)];
+}
+/* At the end of the swing, degrees: off the vertical, and sideways as seen from behind. */
+function swingEdge(p) {
+  const q = beamAxis(p, p.swA);
+  return {off: Math.acos(clamp(q[2], -1, 1)) / RAD, side: Math.atan2(q[1], q[2]) / RAD, aft: -q[0] / q[2]};
 }
 
 /* A multibeam sees a little beyond its outermost beam. */
@@ -554,8 +576,9 @@ function derive(p, q) {
   /* Range at which the bottom echo sinks to `margin` dB above the noise. */
   d.reach = (bed, margin, rMax) => {
     let best = 0;
+    const edge = p.kind === 'swing' ? swingEdge(p).off * RAD : 0;
     if (p.kind === 'single' || p.kind === 'swing') {
-      for (let r = 1; r < rMax; r *= 1.02) if (db(d.echoAt(r, p.kind === 'single' ? 0 : p.swA * RAD, bed) / d.noiseLin) > margin) best = r;
+      for (let r = 1; r < rMax; r *= 1.02) if (db(d.echoAt(r, p.kind === 'single' ? 0 : edge, bed) / d.noiseLin) > margin) best = r;
       return best;
     }
     for (let r = p.depth * 1.02; r < rMax; r *= 1.02) if (db(d.flat(r, bed) / d.noiseLin) > margin) best = r;
@@ -591,7 +614,8 @@ const KIND_DEF = {
   single: {f: 200, bw: 12, cyc: 24, v: 1.5, prf: 6, range: 15, len: 80, tex: 1, bmodel: 'phys', rule: 'lead', pal: 'sounder', lo: -52, hi: 6, sv: -68},
   multi: {f: 300, swath: 120, nb: 128, bx: 1.5, bt: 1.5, cyc: 24, v: 1.5, prf: 5, range: 25, len: 60, tex: 1, bmodel: 'phys', rule: 'centre', pal: 'sounder', lo: -46, hi: 8, sv: -68},
   forward: {f: 750, sector: 120, bx: 1, vb: 28, tilt: 24, pulse: 'chirp', chT: 0.2, chB: 40, v: 1, prf: 8, range: 20, depth: 6, len: 60, tex: 2, at: 0.3, pal: 'copper', lo: -28, hi: 16, sv: -65},
-  swing: {f: 500, bw: 5, cyc: 40, swA: 50, swT: 2.5, v: 1, prf: 15, range: 20, len: 50, tex: 1, bmodel: 'phys', rule: 'lead', pal: 'sounder', lo: -50, hi: 8, sv: -68},
+  /* a small sounder on a leaning shaft, 1.5 swings to and fro per second */
+  swing: {f: 710, bw: 16, bshape: 'gauss', cyc: 10, mount: 'lean', shA: 30, swA: 45, swM: 'smooth', swT: 0.33, imm: 0.14, v: 1, prf: 20, range: 16, len: 20, tex: 1, bmodel: 'simple', rule: 'lead', pal: 'sounder', lo: -50, hi: 8, sv: -68},
 };
 /* depth and shape of the ready environments; y0: place of the feature for sonars
    that look down, others get it beside the track */
@@ -607,8 +631,8 @@ function setUp(kind, shape, extra) {
   const k = KIND_DEF[kind], e = ENV_DEF[shape] || {}, o = Object.assign({}, k, e, {kind, shape}), H = o.depth;
   if (kind === 'side') { o.range = shape === 'basin' ? 200 : Math.max(30, 3 * H); if (shape === 'basin') Object.assign(o, {f: 200, prf: 3, len: 300, cyc: 40}); }
   if (kind === 'single' && shape === 'slope') o.shapeA = 90;
-  if (kind === 'single' || kind === 'multi' || kind === 'swing') o.range = Math.ceil(Math.max(shape === 'river' ? 1.6 : 1.5, kind === 'multi' ? 2.6 : kind === 'swing' ? 2 : 1.5) * deepest(o));
-  if (shape === 'basin' && kind !== 'side') Object.assign(o, {f: kind === 'single' ? 38 : 100, prf: 2, v: 3, len: 300}, kind === 'single' ? {bw: 7} : kind === 'swing' ? {prf: 4, swT: 10, v: 1.5} : {});
+  if (kind === 'single' || kind === 'multi' || kind === 'swing') o.range = Math.ceil(Math.max(shape === 'river' ? 1.6 : 1.5, kind === 'multi' ? 2.6 : 1.5) * deepest(o));
+  if (shape === 'basin' && kind !== 'side') Object.assign(o, {f: kind === 'single' ? 38 : 100, prf: 2, v: 3, len: 300}, kind === 'single' ? {bw: 7} : kind === 'swing' ? {bw: 5, bshape: 'disc', cyc: 40, prf: 4, swT: 10, v: 1.5} : {});
   if (kind === 'forward') { if (shape !== 'basin') o.depth = Math.min(H, 6); o.range = shape === 'basin' ? 200 : 20; if (shape === 'harbour') o.shapeY = 8; }
   if (kind === 'single' && ['mound', 'trench', 'scour'].includes(shape)) o.shapeY = 0;
   if (kind !== 'single' && ['mound', 'trench', 'scour'].includes(shape)) o.shapeY = kind === 'forward' ? 2 : kind === 'side' ? 15 : 5;
@@ -619,7 +643,7 @@ function setUp(kind, shape, extra) {
 function halfWidth(p) {
   if (p.kind === 'side') return p.range;
   if (p.kind === 'forward') return p.range * Math.max(0.35, Math.sin(Math.min(90, p.sector / 2) * RAD));
-  const H = deepest(p), a = p.kind === 'multi' ? p.swath / 2 : p.kind === 'swing' ? p.swA + p.bw / 2 : Math.abs(p.ma) + p.bw;
+  const H = deepest(p), a = p.kind === 'multi' ? p.swath / 2 : p.kind === 'swing' ? swingEdge(p).side + p.bw / 2 : Math.abs(p.ma) + p.bw;
   return Math.max(p.kind === 'single' ? 0.16 * p.len : 4, Math.min(p.range, H * Math.tan(Math.min(a, 80) * RAD) * 1.12 + 1));
 }
 const deepest = p => p.depth + (p.shape === 'trench' || p.shape === 'scour' ? p.shapeH : p.shape === 'slope' ? p.shapeH / 25 * (Math.abs(Math.cos(p.shapeA * RAD)) * p.depth * (p.kind === 'single' ? 0.2 : 0.9) + Math.abs(Math.sin(p.shapeA * RAD)) * p.len / 2) : 0);
@@ -983,9 +1007,9 @@ function buildPrims(p, objs, time) {
   return out;
 }
 
-/* A round pier from the bed to just below the sonar's own depth. */
+/* A round pier from the bed to just below the surface. */
 function pierRod(p, x, y, r) {
-  return {k: 2, a: [x, y, 0.05], b: [x, y, Math.max(0.3, depthAt(p, x, y) + (p.shape === 'scour' ? 0 : 0.2))], r, m: {mu: 10 ** -1.6, r2: 0.2, s: 0.3}, pier: true};
+  return {k: 2, a: [x, y, 0.05 - (p.imm || 0)], b: [x, y, Math.max(0.3, depthAt(p, x, y) + (p.shape === 'scour' ? 0 : 0.2))], r, m: {mu: 10 ** -1.6, r2: 0.2, s: 0.3}, pier: true};
 }
 
 /* ---- fish: single points with a published strength ---------------------------
@@ -1518,9 +1542,8 @@ function beamEngine(p, quality, store) {
   const pattern = (dx, dy, dz) => fwd ? elev[Math.max(0, dz) * 512 | 0] * lit(Math.atan2(dy, dx)) : B2(dx * axis[0] + dy * axis[1] + dz * axis[2]);
 
   function aim(time) {
-    const across = p.kind === 'swing' ? swingAngle(p, time) : p.ma, f = p.mf * RAD, a = across * RAD;
-    axis = [Math.sin(f), Math.cos(f) * Math.sin(a), Math.cos(f) * Math.cos(a)];
-    return across;
+    axis = beamAxis(p, p.kind === 'swing' ? swingAngle(p, time) : p.ma);
+    return Math.atan2(axis[1], axis[2]) / RAD;                          // sideways, as seen from behind
   }
 
   /* objects as seen from the sonar at x0: direction, distance, size on the sky */
@@ -1708,7 +1731,7 @@ function beamEngine(p, quality, store) {
     const img = new Float32Array(nBeam * nb), snd = fwd ? null : new Float32Array(4), across = ping(i, img, 0, opt), t = trail;
     if (!fwd) sounding(img, 0, xOfRow(i), snd, 0);
     trail = null;
-    return {i, x: xOfRow(i), img, snd, across, hits: Float32Array.from(t), axes: fwd ? [-wide / 2, wide / 2] : null};
+    return {i, x: xOfRow(i), img, snd, across, axis: fwd ? null : axis, hits: Float32Array.from(t), axes: fwd ? [-wide / 2, wide / 2] : null};
   }
   return {d, bin, nb, xOfRow, block, now, bearings};
 }
@@ -1863,7 +1886,7 @@ function terms(p, d, r, inc, bed, offAxis, ts) {
 return {BEDS, BED_KEYS, NUM, ENUM, OBJ_TYPES, OBJ_DEF, MAX_OBJ, clamp, db, undb, newObject, sanitize, soundSpeed,
   absorption, noiseDensity, beamAlong, beamElevation, scatter, derive, depthAt, shapeAt, buildPrims, hitPrim, hit, makeEngine,
   heightFromShadow, groundRange, profile, slantToGround, objectShadow,
-  WATER, bedLaw, roughBed, makeGround, makeBend, discBeam, pulseShape, fishStrength, scatterers, detect, slopeRange, halfWidth, plainDepth, fanEdge, KIND_DEF, ENV_DEF, terms, swingAngle, setUp, HARD, OBJ_LIFT, deepest};
+  WATER, bedLaw, roughBed, makeGround, makeBend, discBeam, pulseShape, fishStrength, scatterers, detect, slopeRange, halfWidth, plainDepth, fanEdge, KIND_DEF, ENV_DEF, terms, swingAngle, beamAxis, swingEdge, setUp, HARD, OBJ_LIFT, deepest};
 })();
 </script>
 
@@ -2019,7 +2042,7 @@ const KIND_TIP = {
   single: 'One round beam straight down. The classic depth sounder and fish finder.',
   multi: 'Many narrow beams side by side. Measures a whole strip of depths with every ping.',
   forward: 'Many bearings ahead of the boat at once, like an acoustic camera. Range and bearing are sharp, height is not.',
-  swing: 'One narrow beam on a motor that swings from side to side while the boat moves.',
+  swing: 'One round beam on a motor that swings from side to side while the boat moves. Here the sonar sits on a shaft that leans aft.',
 };
 const SHAPE_NAME = {flat: 'Flat bottom', slope: 'Slope', mound: 'Mound', trench: 'Trench', river: 'River with steep banks', bend: 'River bend', scour: 'Scour hole at a bridge pier', dunes: 'Sand dunes', harbour: 'Harbour with quay wall', reef: 'Rocks and reef', basin: 'Deep basin'};
 const TYPE_NAME = {sphere: 'Sphere', box: 'Box', pipe: 'Pipe', tyre: 'Tyre', rope: 'Rope', chain: 'Chain', wreck: 'Wreck', patch: 'Bottom patch', fish: 'Fish', school: 'Fish school', pier: 'Bridge pier', plants: 'Water plants'};
@@ -2040,8 +2063,12 @@ const CT = {
   bt: ['Beam width along', '°', 0.1, 'Width of the transmitted fan along the track.', '0.5 to 2', 'Wide: every sounding averages a longer piece of the track.'],
   space: ['Spacing of the beams', {angle: 'Equal angles', width: 'Equal distances'}, 'Where the beams stand on a flat bottom.', 'equal distances for even coverage', 'Equal angles crowd the points below the boat.'],
   sector: ['Opening angle', '°', 1, 'Width of the sector that is seen at once.', '90 to 130', 'More or less of the surroundings in the picture.'],
-  swA: ['Swing to each side', '°', 1, 'How far the beam turns out of the vertical.', '30 to 60', 'Wider covers more; far out the beam meets the bottom at a slant and depths get rougher.'],
-  swT: ['Time per sweep', 's', 0.1, 'From one side to the other.', '1 to 4 s', 'Slow sweeps on a moving boat leave a wide zig-zag with gaps.', 'log'],
+  mount: ['How it turns', {along: 'Axis along the boat', lean: 'Leaning shaft'}, 'Axis along the boat: the beam swings straight sideways. Leaning shaft: the sonar sits at an angle on a shaft that leans aft by the same angle, so it looks straight down in the middle.', 'leaning shaft: motor above water, nothing but shaft and sonar below', 'On a leaning shaft every sweep is an arc that bends aft at both ends.'],
+  shA: ['Lean of the shaft', '°', 1, 'How far the shaft leans out of the vertical. The sonar sits at the same angle to the shaft.', '20 to 35', 'More lean: the same turn throws the beam farther to the side.'],
+  swA: ['Turn to each side', '°', 1, 'How far the motor turns out of the middle. With a leaning shaft the beam moves less than the shaft: see "Beam goes out to".', '45 on a leaning shaft, 30 to 60 along the boat', 'Wider covers more; far out the beam meets the bottom at a slant and depths come out too shallow.'],
+  swT: ['Time per sweep', 's', 0.01, 'From one side to the other. 0.33 s means 1.5 swings to and fro per second.', '0.3 to 0.7 s for a small sonar, 1 to 4 s for a heavy one', 'Slow sweeps on a moving boat leave a wide zig-zag with gaps.', 'log'],
+  swM: ['Motion', {steady: 'Steady, turns at once', smooth: 'Smooth, like a pendulum'}, 'Smooth: slows down before every turn, as a real motor has to.', 'smooth', 'Smooth motion puts more soundings at the edges and fewer in the middle.'],
+  imm: ['Sonar below the surface', 'm', 0.01, 'How deep the sonar hangs in the water. All depths on this page count from the sonar.', '0.1 to 0.3', 'The strip is as wide as the water below the sonar allows, not the whole depth.'],
   range: ['Range', 'm', 1, 'How far out echoes are recorded.', '1.5 times the depth for sounders, 5 to 10 times for side-scan', 'Longer range needs a slower ping rate.', 'log'],
   prf: ['Ping rate', '/s', 0.5, 'Pings per second.', 'as fast as the range allows', 'Too fast: echoes of the last ping land in the next one. Too slow: gaps.', 'log'],
   v: ['Boat speed', 'm/s', 0.1, 'Speed over the bottom.', '1 to 2.5 m/s', 'Faster boats leave more bottom between two pings.'],
@@ -2087,9 +2114,9 @@ const CT = {
   rays: ['Fineness of the calculation', '', 8, 'Number of rays across the round beam.', '48', 'More is slower and smoother.'],
 };
 const BASIC = {side: ['f', 'ap', 'cyc', 'tilt', 'range', 'prf'], single: ['f', 'bw', 'cyc', 'ma', 'range', 'prf'], multi: ['f', 'swath', 'nb', 'bx', 'range', 'prf'],
-  forward: ['f', 'sector', 'bx', 'tilt', 'vb', 'range'], swing: ['f', 'bw', 'swA', 'swT', 'v', 'range']};
+  forward: ['f', 'sector', 'bx', 'tilt', 'vb', 'range'], swing: ['bw', 'mount', 'swA', 'swT', 'v', 'range']};
 const GROUPS = [
-  ['More about the sonar', ['cyc', 'vb', 'bt', 'mf', 'pulse', 'chT', 'chB', 'rule', 'v', 'prf', 'len']],
+  ['More about the sonar', ['f', 'shA', 'swM', 'imm', 'cyc', 'vb', 'bt', 'mf', 'pulse', 'chT', 'chB', 'rule', 'v', 'prf', 'len']],
   ['More about water and bottom', ['water', 'temp', 'sv', 'tex', 'ripH', 'ripL', 'ripA', 'swim']],
   ['Picture', ['gain', 'pal', 'con', 'bri', 'lo', 'hi']],
   ['Expert', ['bmodel', 'bsoff', 'layers', 'svC', 'svD', 'svT', 'sl', 'nf', 'wind', 'bshape', 'space', 'det', 'thr', 'blank', 'tsm', 'rays']],
@@ -2102,6 +2129,7 @@ const SHOW = {
   shapeH: () => !['flat', 'river', 'bend', 'harbour', 'basin'].includes(S.shape), shapeY: () => ['mound', 'trench', 'river', 'bend', 'scour', 'harbour'].includes(S.shape),
   shapeW: () => ['river', 'bend', 'scour', 'dunes', 'reef', 'basin'].includes(S.shape), shapeA: () => ['slope', 'dunes'].includes(S.shape),
   ripL: () => S.ripH > 0, ripA: () => S.ripH > 0, bshape: oneBeam, space: () => S.kind === 'multi', rays: oneBeam, svC: () => S.layers !== 'none', svD: () => S.layers === 'step', svT: () => S.layers === 'step',
+  mount: () => S.kind === 'swing', shA: () => S.kind === 'swing' && S.mount === 'lean', swM: () => S.kind === 'swing', imm: () => S.kind === 'swing',
   gain: () => true, swim: () => S.objs.some(o => o.type === 'fish' || o.type === 'school'), tsm: () => S.objs.some(o => o.type === 'fish' || o.type === 'school'),
 };
 const OBJ_CTL = {
@@ -2161,10 +2189,12 @@ const EXAMPLES = {
     ['Fish school', 'Each fish is one bright grain. Between two pings the school changes: press Play.', U('forward', 'flat', {swim: 0.6, bed: 'mud', objs: [O('school', 30, -11, {size: 6, n: 70, thick: 0.5, lift: 1.8, yaw: 90})]})],
   ],
   swing: [
-    ['First look', 'One beam swings from side to side while the boat moves. In the echo picture the bottom rises and falls with the angle; the view from above shows the zig-zag of soundings.', U('swing', 'river', {objs: [O('box', 22, 5, {size: 1.5}), O('fish', 30, 1, {size: 0.6, lift: 2})]})],
-    ['Gaps between sweeps', 'The boat is fast and the motor slow: the zig-zag leaves wide triangles of unseen bottom. A box in the gap is missed.', U('swing', 'flat', {v: 2.5, swT: 5, len: 60, objs: [O('box', 26, 6, {size: 1.5}), O('box', 40, -7, {size: 1.5})]})],
-    ['Wide beam, false depths', 'Far out the wide beam meets the flat bottom first with its inner edge, so the soundings curl up at both ends of every sweep. Compare 3 degrees, or the rule "centre of the echo".', U('swing', 'flat', {bw: 16, swA: 55, det: -14, prf: 12, swT: 4, v: 0.6, objs: []})],
-    ['Scour at a pier', 'Hole and bar are found, but only where the beam happened to pass.', U('swing', 'scour', {swT: 1.5, v: 0.7, len: 36, objs: []})],
+    ['First look', 'A small sounder on a shaft that leans 30 degrees aft, turning 45 degrees to each side. The beam goes 22 degrees out and draws arcs that bend aft at both ends: see the view from above. In the echo picture the bottom rises and falls with every swing.', U('swing', 'river', {depth: 3, shapeW: 20, shapeY: 2, range: 6, objs: [O('box', 7, 0.8, {size: 0.6}), O('fish', 12, 0.3, {size: 0.4, lift: 1.2})]})],
+    ['Wide beam, false depths', 'The bottom is flat, but the soundings curl up at both ends of every sweep: the wide beam hears its inner edge first. Set the turn to 60 degrees and it gets worse; set the beam to 5 degrees and it nearly goes away; the rule "centre of the echo" halves it.', U('swing', 'flat', {depth: 3, range: 6, tex: 0.5, objs: []})],
+    ['Slope beside the track', 'The bottom rises to one side. Every sweep measures the slope, but not the same way on both sides: where the beam meets the rising ground squarely the depth is right, where the ground falls away it comes out much too shallow. Turn the slope with "Direction".', U('swing', 'slope', {depth: 4, shapeH: 7, shapeA: 0, range: 9, objs: []})],
+    ['Gaps between sweeps', 'The boat is fast and the motor slow: the zig-zag leaves wide triangles of unseen bottom, and a box in a gap is missed.', U('swing', 'flat', {depth: 3, range: 6, v: 2.5, swT: 1.6, len: 40, objs: [O('box', 14, 1, {size: 0.6}), O('box', 27, -0.9, {size: 0.6})]})],
+    ['Scour at a pier', 'Hole and bar are found, but only where the beam happened to pass.', U('swing', 'scour', {depth: 4, shapeH: 1.5, shapeW: 1, shapeY: 2, range: 9, objs: []})],
+    ['Straight sideways', 'The plain textbook case: a narrow beam on an axis along the boat, slow and at steady speed, in deeper water. The sweeps are straight lines across the track, bent only by the way the boat makes.', U('swing', 'river', {mount: 'along', swM: 'steady', imm: 0, f: 500, bw: 5, bshape: 'disc', cyc: 40, swA: 50, swT: 2.5, prf: 15, range: 12, len: 50, objs: [O('box', 22, 5, {size: 1.5}), O('fish', 30, 1, {size: 0.6, lift: 2})]})],
   ],
 };
 
@@ -2596,7 +2626,7 @@ function summary() {
       if (S.range > 14 * S.depth) say('warn', 'Very flat view', 'At the edge the sound only grazes the bottom. Shadows get extremely long there; a range of about ten times the depth is a common limit.');
     }
   } else {
-    const edge = S.kind === 'multi' ? S.swath / 2 : S.kind === 'swing' ? S.swA : S.kind === 'single' ? Math.max(Math.abs(S.ma), Math.abs(S.mf)) : 0, far = H / Math.max(0.1, Math.cos(edge * RAD));
+    const edge = S.kind === 'multi' ? S.swath / 2 : S.kind === 'swing' ? E.swingEdge(S).off : S.kind === 'single' ? Math.max(Math.abs(S.ma), Math.abs(S.mf)) : 0, far = H / Math.max(0.1, Math.cos(edge * RAD));
     if (S.kind !== 'forward') {
       if (S.range < 1.05 * H) say('bad', 'Range shorter than the water is deep', `The bottom lies at ${metres(H)}, recording stops at ${metres(S.range)}.`, `Use a range of ${Math.ceil(1.5 * far)} m`, () => setValue('range', Math.ceil(1.5 * far)));
       else if (S.range < far && S.kind !== 'single') say('warn', 'Outer soundings are cut off', `At ${fix(edge, 0)} degrees the bottom is ${metres(far)} away, recording stops at ${metres(S.range)}.`, `Use a range of ${Math.ceil(1.15 * far)} m`, () => setValue('range', Math.ceil(1.15 * far)));
@@ -2612,7 +2642,9 @@ function summary() {
     if (S.kind === 'swing') {
       const adv = S.v * S.swT, foot = S.depth * S.bw * RAD * 0.72;
       if (2 * adv > 2.5 * foot) say('warn', 'Gaps in the zig-zag', `At the ends of the sweeps two tracks lie ${metres(2 * adv)} apart, the beam covers ${metres(foot)}.`, ...slowDown(foot * 1.2 / S.swT / S.prf));
-      if (S.prf * S.swT < 2 * S.swA / S.bw) say('warn', 'Too few pings per sweep', `The beam turns ${fix(2 * S.swA / S.swT / S.prf, 1)} degrees between pings and is ${fix(S.bw, 1)} degrees wide.`);
+      /* fastest in the middle of the sweep */
+      const jump = 2 * S.swA / S.swT / S.prf * (S.swM === 'smooth' ? Math.PI / 2 : 1) * (S.mount === 'lean' ? Math.sin(S.shA * RAD) : 1);
+      if (jump > S.bw) say('warn', 'Too few pings per sweep', `The beam moves up to ${fix(jump, 1)} degrees between pings and is ${fix(S.bw, 1)} degrees wide.`);
     }
     if (S.kind === 'single' || S.kind === 'swing') {
       const w = 2 * S.depth * Math.tan(S.bw / 2 * RAD);
@@ -2641,6 +2673,8 @@ function summary() {
     ['Boat moves per ping', metres(d.step)], ['Pings on the track', String(d.nPings)], ['Longest range at this rate', metres(d.ru)], ['Absorption', fix(d.alpha * 1000, d.alpha < 0.01 ? 1 : 0) + ' dB/km']];
   if (isSide()) F.splice(2, 0, ['Beam along the track', fix(d.lambda / S.ap / RAD * 0.886, 2) + '°'], [`Detail along it, at ${fix(S.range / 2, 0)} m`, metres(d.footprint(S.range / 2))], [`Detail along it, at ${fix(S.range, 0)} m`, metres(d.footprint(S.range))]);
   if (oneBeam()) F.splice(2, 0, ['Transducer about', metres(1.029 * d.lambda / (S.bw * RAD))], ['Beam on the bottom', metres(2 * S.depth * Math.tan(S.bw / 2 * RAD))]);
+  if (S.kind === 'swing') { const q = E.swingEdge(S);
+    F.splice(2, 0, ['Beam goes out to', fix(q.off, 1) + '°'], ['Strip on a flat bottom', metres(2 * S.depth * Math.tan(q.side * RAD))], ...(S.mount === 'lean' ? [['Ends of the arc lie aft by', metres(q.aft * S.depth)]] : []), ['Swings to and fro', fix(0.5 / S.swT, 1) + ' per s'], ['Pings per sweep', fix(S.prf * S.swT, 1)], ...(S.imm ? [['Water in all', metres(S.depth + S.imm)]] : [])); }
   if (S.kind === 'multi') F.splice(2, 0, ['Strip on a flat bottom', metres(2 * S.depth * Math.tan(S.swath / 2 * RAD))], ['One beam below the boat', metres(S.depth * S.bx * RAD)], ['Soundings per second', fix(S.nb * S.prf, 0)]);
   if (S.kind === 'forward') F.splice(2, 0, ['Beams', String(d.beams)], [`Detail in bearing at ${fix(S.range, 0)} m`, metres(S.range * S.bx * RAD)]);
   if (S.kind !== 'forward') F.push(['Bottom visible to', reach >= top * 0.97 ? 'over ' + metres(reach) : metres(reach)]);
@@ -2663,7 +2697,7 @@ function equation() {
   if (isSide()) pat = d.beam2(Math.asin(sinDep));
   else if (S.kind === 'forward') pat = d.beam2(Math.asin(sinDep));
   else if (oneBeam()) {
-    const a = (S.kind === 'swing' ? E.swingAngle(S, X / S.v) : S.ma) * RAD, f = S.mf * RAD, c = (dx * Math.sin(f) + Math.cos(f) * (P.y * Math.sin(a) + P.z * Math.cos(a))) / r;
+    const q = E.beamAxis(S, S.kind === 'swing' ? E.swingAngle(S, X / S.v) : S.ma), c = (dx * q[0] + P.y * q[1] + P.z * q[2]) / r;
     pat = d.disc(Math.acos(E.clamp(c, -1, 1))) ** 2;
   }
   const T = E.terms(S, d, r, Math.acos(ci), m, pat, ts), v = q => (q >= 0 ? '+ ' : '− ') + fix(Math.abs(q), 1);
@@ -2974,22 +3008,24 @@ function axisRange(x, ax) {
 }
 /* swinging beam: the last full sweep as a fan */
 function drawSweep(g, c) {
-  const w = c.clientWidth, h = c.clientHeight, half = Math.min(88, S.swA + 2) * RAD, k = Math.min((h - 40) / S.range, (w - 30) / 2 / (S.range * Math.sin(half)));
+  const w = c.clientWidth, h = c.clientHeight, half = Math.min(88, E.swingEdge(S).side + 4) * RAD, k = Math.min((h - 40) / S.range, (w - 30) / 2 / (S.range * Math.sin(half)));
   const f = plot.sonar = {w, h, L: 0, T: 0, W: w, H: h, kind: 'fan', cx: w / 2, cy: 16, k};
   const P = picture && picture.p.kind === 'swing' ? picture : null;
   $('sonarNote').textContent = 'Newest echo for every angle';
   if (P && P.rows) {
     const {d, p, img} = P, nb = d.nb, gain = gainTable(d, p), last = E.clamp(doneRows(P) - 1, 0, P.rows - 1), t0 = xRow(d, last) / p.v, W = Math.round(w * dpr() / 1.5), H = Math.round(h * dpr() / 1.5), q = W / w;
     /* newest ping for every angle */
-    const N = 720, at = new Int32Array(N).fill(-1);
+    const N = 720, at = new Int32Array(N).fill(-1), flat = new Float32Array(P.rows).fill(1);
+    const side = i => { const q = E.beamAxis(p, E.swingAngle(p, xRow(d, i) / p.v)); return [Math.atan2(q[1], q[2]) / RAD, Math.hypot(q[1], q[2])]; };
     for (let i = last; i >= 0 && t0 - xRow(d, i) / p.v <= 2 * p.swT; i--) {
-      const a = E.swingAngle(p, xRow(d, i) / p.v), b = (a / 90 + 1) / 2 * N, m = Math.max(1, 0.55 * 2 * p.swA / (p.swT * p.prf / d.stride) / 180 * N);
+      const [a, k1] = side(i), b = (a / 90 + 1) / 2 * N, m = Math.max(1, 0.55 * Math.max(Math.abs(side(i + 1)[0] - a), Math.abs(a - side(i - 1)[0])) / 180 * N);
+      flat[i] = k1;                                                   // the picture is seen from behind: a beam that points aft looks shorter
       for (let j = Math.floor(b - m); j <= b + m; j++) if (j >= 0 && j < N && at[j] < 0) at[j] = i;
     }
     raster(imgCanvas, W, H, (x, y) => {
       const X = (x + 0.5) / q - f.cx, Z = (y + 0.5) / q - f.cy, r = Math.hypot(X, Z) / k, a = Math.atan2(X, Z) / RAD, i = at[E.clamp((a / 90 + 1) / 2 * N | 0, 0, N - 1)];
       if (r >= p.range || Z < 0 || i < 0) return -1;
-      const b = r / d.bin | 0;
+      const b = r / flat[i] / d.bin | 0;
       return b < nb ? img[i * nb + b] * gain[b] : -1;
     });
     g.drawImage(imgCanvas, 0, 0, w, h);
@@ -3235,13 +3271,13 @@ function drawCross() {
   const w = c.clientWidth, h = c.clientHeight, g = size(c, w, h), across = sec === 'y', cut = section(), R = E.halfWidth(S), a0 = across ? -R : 0, a1 = across ? R : S.len, L = 34, W = w - L - 6, T = isSide() ? 18 : 12, N = 300;
   const G = viewGround(), zs = new Float64Array(N + 1), ms = [];
   for (let i = 0; i <= N; i++) { const u = a0 + (a1 - a0) * i / N, q = across ? G.at(cut, u) : G.at(u, cut); zs[i] = q.d; ms.push(q.d < 0 ? 'land' : q.m); }
-  const zMax = Math.max(S.depth, ...zs) * 1.1 + 0.3, zMin = Math.min(0, ...zs), room = h - T - 20, kx = W / (a1 - a0), kz = E.clamp(kx, Math.min(room, 110) / (zMax - zMin), room / (zMax - zMin)), H = (zMax - zMin) * kz;
+  const zMax = Math.max(S.depth, ...zs) * 1.1 + 0.3, zMin = Math.min(-S.imm, ...zs), room = h - T - 20, kx = W / (a1 - a0), kz = E.clamp(kx, Math.min(room, 110) / (zMax - zMin), room / (zMax - zMin)), H = (zMax - zMin) * kz;
   const X = u => L + (u - a0) * kx, top = T + (room - H) / 2, Z = z => top + (z - zMin) * kz;
   plot.cross = {L, W, a0, a1, kx, kz, Z0: Z(0), zMax, across, cut};
   const ex = kz / kx, bx = boatX(), sx = across ? 0 : bx, from = across ? 0 : cursor && cursor.x0 !== undefined ? cursor.x0 : bx;                       // place of the sonar in this section
   $('crossNote').textContent = (across ? `at ${fix(cut, 1)} m along the track` : `${fix(Math.abs(cut), 1)} m ${cut < 0 ? 'to port' : cut > 0 ? 'to starboard' : 'off the track'}`) + (Math.abs(ex - 1) > 0.05 ? `, heights ×${fix(ex, 1)}` : '');
   g.save(); g.beginPath(); g.rect(L, 0, W, h - 18); g.clip();
-  g.fillStyle = col.water; g.fillRect(L, Z(0), W, Z(zMax) - Z(0));
+  g.fillStyle = col.water; g.fillRect(L, Z(-S.imm), W, Z(zMax) - Z(-S.imm));
   /* beam: directions between two angles from straight down */
   const wedge = (t0, t1, colour, alpha) => {
     const r = 3 * (S.range + zMax);
@@ -3256,8 +3292,8 @@ function drawCross() {
   } else if (S.kind === 'multi') { if (across) wedge(-S.swath / 2, S.swath / 2, col.beam, 0.17); else wedge(-S.bt / 2, S.bt / 2, col.beam, 0.35); }
   else if (S.kind === 'forward') { if (!across) { wedge(90 - S.tilt - S.vb / 2, Math.min(90, 90 - S.tilt + S.vb / 2), col.beam, 0.2); line(90 - S.tilt, col.beam); } }
   else {
-    const a = across ? (S.kind === 'swing' ? (current && current.across || 0) : S.ma) : S.mf;
-    if (S.kind === 'swing' && across) wedge(-S.swA - S.bw / 2, S.swA + S.bw / 2, col.beam, 0.08);
+    const q = S.kind === 'swing' ? current && current.axis || [0, 0, 1] : null, a = q ? Math.atan2(across ? q[1] : q[0], q[2]) / RAD : across ? S.ma : S.mf;
+    if (q && across) { const e = E.swingEdge(S).side + S.bw / 2; wedge(-e, e, col.beam, 0.08); }
     wedge(a - S.bw / 2, a + S.bw / 2, col.beam, 0.25); line(a, col.beam);
   }
   /* acoustic shadows of the side-scan */
@@ -3338,8 +3374,9 @@ function drawCross() {
     if (Math.abs(current.x - cut) < Math.max(1, 0.03 * S.len)) for (let k = 0; k < s.length; k += 4) if (s[k + 3] === s[k + 3]) { g.beginPath(); g.arc(X(s[k + 2]), Z(s[k + 3]), oneBeam() ? 4 : 1.6, 0, 7); g.fill(); }
   }
   /* sonar and marker */
-  g.strokeStyle = col.accent; g.lineWidth = 1; g.beginPath(); g.moveTo(L, Z(0)); g.lineTo(L + W, Z(0)); g.stroke();
-  g.fillStyle = col.ink; g.beginPath(); g.ellipse(X(sx), Z(0), 9, 4, 0, 0, 7); g.fill();
+  g.strokeStyle = col.accent; g.lineWidth = 1; g.beginPath(); g.moveTo(L, Z(-S.imm)); g.lineTo(L + W, Z(-S.imm)); g.stroke();
+  g.fillStyle = col.ink; g.beginPath(); g.ellipse(X(sx), Z(-S.imm), 9, 4, 0, 0, 7); g.fill();
+  if (S.imm) { g.strokeStyle = col.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(X(sx), Z(-S.imm)); g.lineTo(X(sx), Z(0)); g.stroke(); g.beginPath(); g.arc(X(sx), Z(0), 3, 0, 7); g.fill(); }
   if (cursor) {
     const u = across ? cursor.y : cursor.x, z = cursor.z;
     if (cursor.r) {
@@ -3421,9 +3458,9 @@ function buildBed() {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (const k of [0, 1, nx + 2, 0, nx + 2, nx + 1]) { const v = P[j * (nx + 1) + i + k]; for (let m = 0; m < 10; m++) out[o++] = v[m]; }
   board.put('bed', 'triangles', out, {lit: 1});
   const edge = [], c = isDark() ? [0.55, 0.65, 0.7, 0.35] : [0.2, 0.35, 0.42, 0.35], line = (a, b) => edge.push(...a, 0, 0, 0, ...c, ...b, 0, 0, 0, ...c);
-  const q = [[x0, -w, 0], [x1, -w, 0], [x1, w, 0], [x0, w, 0]];
-  q.forEach((a, i) => { line(a, q[(i + 1) % 4]); line(a, [a[0], a[1], Math.max(0, bed(a[0], a[1]))]); });
-  for (let x = 0; x < S.len; x += S.len / 40) line([x, 0, 0], [x + S.len / 90, 0, 0]);
+  const top = -S.imm, q = [[x0, -w, top], [x1, -w, top], [x1, w, top], [x0, w, top]];
+  q.forEach((a, i) => { line(a, q[(i + 1) % 4]); line(a, [a[0], a[1], Math.max(top, bed(a[0], a[1]))]); });
+  for (let x = 0; x < S.len; x += S.len / 40) line([x, 0, top], [x + S.len / 90, 0, top]);
   board.put('frame', 'lines', edge, {glass: 1, layer: 3});
   const s = [], wc = isDark() ? [0.25, 0.55, 0.65, 0.10] : [0.25, 0.55, 0.70, 0.13];
   Shapes.quad(s, q[0], q[1], q[2], q[3], [0, 0, -1], wc); board.put('water', 'triangles', s, {glass: 1, layer: 5});
@@ -3443,17 +3480,21 @@ function buildFish(x) {
   board.put('fish', 'triangles', out, {lit: 1, layer: 1});
 }
 function buildBoat(x) {
-  const out = [], L = Math.max(2.6, 0.06 * S.len), B = 0.34 * L, h = 0.24 * L / board.cam.exag, hull = [0.93, 0.95, 0.96, 1], top = [0.30, 0.38, 0.43, 1];
-  const deck = [[0.55, 0], [0.2, 0.5], [-0.45, 0.46], [-0.45, -0.46], [0.2, -0.5]].map(([a, b]) => [x + a * L, b * B, -h]), keel = [[0.42, 0], [0.18, 0.28], [-0.42, 0.28], [-0.42, -0.28], [0.18, -0.28]].map(([a, b]) => [x + a * L, b * B, h * 0.12]);
+  const out = [], up = S.imm, L = Math.max(2.6, 0.06 * S.len), B = 0.34 * L, h = 0.24 * L / board.cam.exag, hull = [0.93, 0.95, 0.96, 1], top = [0.30, 0.38, 0.43, 1];
+  const deck = [[0.55, 0], [0.2, 0.5], [-0.45, 0.46], [-0.45, -0.46], [0.2, -0.5]].map(([a, b]) => [x + a * L, b * B, -h - up]), keel = [[0.42, 0], [0.18, 0.28], [-0.42, 0.28], [-0.42, -0.28], [0.18, -0.28]].map(([a, b]) => [x + a * L, b * B, h * 0.12 - up]);
   for (let i = 0; i < 5; i++) { const j = (i + 1) % 5, n = [deck[i][0] + deck[j][0] - 2 * x, deck[i][1] + deck[j][1], 0.2], l = Math.hypot(...n); Shapes.quad(out, deck[i], deck[j], keel[j], keel[i], n.map(v => v / l), hull); }
   for (let i = 1; i < 4; i++) Shapes.tri(out, deck[0], deck[i], deck[i + 1], [0, 0, -1], [0, 0, -1], [0, 0, -1], top);
-  Shapes.box(out, [x - 0.16 * L, 0, -h * 1.7], [0.13 * L, 0.16 * L, h * 0.7], 1, 0, hull);
-  Shapes.ball(out, [x, 0, h * 0.28], [0.07 * L, 0.06 * L, 0.10 * L / board.cam.exag], 1, 0, [0.90, 0.35, 0.10, 1], 12);
+  Shapes.box(out, [x - 0.16 * L, 0, -h * 1.7 - up], [0.13 * L, 0.16 * L, h * 0.7], 1, 0, hull);
+  const red = [0.90, 0.35, 0.10, 1];
+  if (S.kind === 'swing' && S.mount === 'lean') {                    // the leaning shaft, longer than life so that it can be seen
+    const a = S.shA * RAD, l = up + 0.5 * h + 0.02;
+    Shapes.rod(out, [x + l * Math.tan(a), 0, -l], [x, 0, 0], 0.018 * L, top, 10); Shapes.ball(out, [x, 0, 0], [0.04 * L, 0.04 * L, 0.05 * L / board.cam.exag], 1, 0, red, 12);
+  } else Shapes.ball(out, [x, 0, h * 0.28 - up], [0.07 * L, 0.06 * L, 0.10 * L / board.cam.exag], 1, 0, red, 12);
   board.put('boat', 'triangles', out, {lit: 1, layer: 1});
 }
 /* the volume that the beam fills (between its half power points) and its outline on the bed */
 function buildBeam(x) {
-  const body = [], foot = [], far = S.kind === 'forward' || isSide() ? S.range : 3 * (E.deepest(S) + 2) / Math.max(0.17, Math.cos(Math.min(80, S.kind === 'multi' ? S.swath / 2 : S.swA) * RAD));
+  const body = [], foot = [], far = S.kind === 'forward' || isSide() ? S.range : 3 * (E.deepest(S) + 2) / Math.max(0.17, Math.cos(Math.min(80, S.kind === 'multi' ? S.swath / 2 : E.swingEdge(S).off) * RAD));
   const down = (dx, dy, dz) => { const h = hitBed([x, 0, 0.02], [dx, dy, dz], Math.min(far, 2.2 * S.range)); return h ? [h[0], h[1], h[2] - 0.03 * (1 + S.depth / 60)] : [x + dx * Math.min(far, S.range), dy * Math.min(far, S.range), dz * Math.min(far, S.range)]; };
   const fan = (dirs, colour, closed) => {
     const P = dirs.map(d => down(...d));
@@ -3471,7 +3512,7 @@ function buildBeam(x) {
     fan(range(-h, h, 34).map(b => dir(b, lo)), teal); fan(range(-h, h, 34).map(b => dir(b, hi)), teal);
     for (const s of [-1, 1]) fan(range(hi, lo, 10).map(e => dir(s * h, e)), teal);
   } else {
-    const a = (S.kind === 'swing' ? (current && current.across || 0) : S.ma) * RAD, f = S.mf * RAD, ax = [Math.sin(f), Math.cos(f) * Math.sin(a), Math.cos(f) * Math.cos(a)], u = [Math.cos(f), -Math.sin(f) * Math.sin(a), -Math.sin(f) * Math.cos(a)], v = [0, Math.cos(a), -Math.sin(a)], w = S.bw / 2 * RAD;
+    const ax = S.kind === 'swing' ? current && current.axis || [0, 0, 1] : E.beamAxis(S, S.ma), n = Math.hypot(ax[1], ax[2]), v = [0, ax[2] / n, -ax[1] / n], u = [n, -ax[0] * ax[1] / n, -ax[0] * ax[2] / n], w = S.bw / 2 * RAD;
     fan(range(0, 2 * Math.PI, 36).map(t => [0, 1, 2].map(i => ax[i] * Math.cos(w) + Math.sin(w) * (u[i] * Math.cos(t) + v[i] * Math.sin(t)))), teal, true);
   }
   board.put('beam', 'triangles', body, {glass: 1, layer: 4}); board.put('foot', 'lines', foot, {layer: 2});
@@ -3491,7 +3532,7 @@ function buildSoundings() {
 }
 function buildCursor() {
   const out = [], pt = [];
-  if (cursor) { const c = [0.95, 0.35, 0.08, 1]; out.push(cursor.x, cursor.y, 0, 0, 0, 0, ...c, cursor.x, cursor.y, cursor.z, 0, 0, 0, ...c); pt.push(cursor.x, cursor.y, cursor.z - 0.05, 0, 0, 0, ...c); }
+  if (cursor) { const c = [0.95, 0.35, 0.08, 1]; out.push(cursor.x, cursor.y, -S.imm, 0, 0, 0, ...c, cursor.x, cursor.y, cursor.z, 0, 0, 0, ...c); pt.push(cursor.x, cursor.y, cursor.z - 0.05, 0, 0, 0, ...c); }
   board.put('cursorLine', 'lines', out, {layer: 6}); board.put('cursor', 'points', pt, {size: 10, layer: 6});
 }
 function drawThree() {
@@ -3502,12 +3543,12 @@ function drawThree() {
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   /* rebuild only what has changed */
   const once = (name, key, fn) => { const s = JSON.stringify(key); if (threeKeys[name] !== s) { threeKeys[name] = s; fn(); } };
-  const place = [S.kind, S.depth, S.bed, S.tex, S.shape, S.shapeH, S.shapeW, S.shapeY, S.shapeA, S.ripH, S.ripL, S.ripA, S.len, E.halfWidth(S), S.objs.filter(o => o.type === 'patch'), isDark()];
+  const place = [S.kind, S.depth, S.bed, S.tex, S.shape, S.shapeH, S.shapeW, S.shapeY, S.shapeA, S.ripH, S.ripL, S.ripA, S.len, E.halfWidth(S), S.objs.filter(o => o.type === 'patch'), isDark(), S.imm];
   once('bed', place, buildBed);
   once('solids', [place, S.objs, sel], buildSolids);
   once('fish', [place, S.objs, sel, S.swim ? x : 0, S.swim], () => buildFish(x));
-  once('boat', [x, S.len, board.cam.exag], () => buildBoat(x));
-  once('beam', [x, place, S.tilt, S.vb, S.swath, S.bt, S.bw, S.ma, S.mf, S.sector, S.range, S.swA, current && current.across], () => buildBeam(x));
+  once('boat', [x, S.len, board.cam.exag, S.kind, S.mount, S.shA, S.imm], () => buildBoat(x));
+  once('beam', [x, place, S.tilt, S.vb, S.swath, S.bt, S.bw, S.ma, S.mf, S.sector, S.range, S.swA, S.mount, S.shA, current && current.axis], () => buildBeam(x));
   if (drawThree.hits !== current) { drawThree.hits = current; buildHits(); }
   once('snd', [picture && [job && job.id, picture.full, picture.ms], S.at, S.look, S.kind], buildSoundings);
   buildCursor();
@@ -3591,7 +3632,7 @@ function sonarPos(ev) {
 }
 function sidePos(side, r, x) { const y = E.slantToGround(S, x, side, r); return y === null ? {x, y: side * Math.min(r, 0.02), z: Math.min(r, S.depth), extra: {r, none: true}, side} : {x, y: side * y, extra: {r}, side}; }
 function echoPos(x, r) {
-  const i = E.clamp(Math.floor(x / S.v * S.prf), 0, 1e6), a = (S.kind === 'swing' ? E.swingAngle(S, (i + 0.5) / S.prf) : S.ma) * RAD, f = S.kind === 'single' ? S.mf * RAD : 0, y = r * Math.cos(f) * Math.sin(a), z = r * Math.cos(f) * Math.cos(a), X = x + r * Math.sin(f), D = bed(X, y);
+  const i = E.clamp(Math.floor(x / S.v * S.prf), 0, 1e6), q = E.beamAxis(S, S.kind === 'swing' ? E.swingAngle(S, (i + 0.5) / S.prf) : S.ma), y = r * q[1], z = r * q[2], X = x + r * q[0], D = bed(X, y);
   return z < D ? {x: X, y, z, extra: {kr: r, x0: x}} : {x: X, y: z > 0 ? y * D / z : y, extra: {kr: r, x0: x}};
 }
 /* first ground at slant range r on a bearing */
